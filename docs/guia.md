@@ -37,6 +37,31 @@ Cada combinação de perfil e navegador tem sua própria pasta. Ao mudar de nave
 | Janela | Inicia com a janela nativa do navegador. É o modo recomendado para vídeo, arrastar e soltar, extensões, diálogos do sistema e digitação mais intensa. |
 | Headless | Executa em segundo plano. **Acessar** conecta o painel interativo sem reiniciar o navegador. |
 
+## Perfis pelo terminal
+
+O comando `camoufox-app profile create` cria um registro na biblioteca, mesmo com a janela fechada. O comando `camoufox-cli open` inicia uma sessão do provedor que aparece em **Do terminal** enquanto estiver ativa. Os dois comandos têm finalidades diferentes.
+
+O script `./camoufox-app` usa o executável de `Camoufox.app` quando presente. Se alterar o código, rode `./bundle.sh` para atualizar o pacote. Sem pacote, o script usa Cargo. O agente e o app devem compartilhar o mesmo usuário e o mesmo diretório de dados. A variável opcional `CAMOUFOX_APP_HOME` seleciona uma biblioteca separada.
+
+| Opção de `profile create` | Uso |
+| --- | --- |
+| `--name` | Obrigatório. De 1 a 48 caracteres, único na biblioteca. |
+| `--engine` | `camoufox` por padrão. Também aceita `chrome`, `firefox`, `browser-use`, `crawl4ai`, `obscura`, `cloakbrowser` e `skyvern`. |
+| `--mode` | `inside` por padrão, `window` ou `headless`. |
+| `--color` | Seis dígitos em hexadecimal, por exemplo `'#7254FF'`. Omitir seleciona uma cor da paleta. |
+| `--group` e `--note` | Grupo e anotação visíveis e pesquisáveis, com até 48 e 240 caracteres. |
+| `--url` | Página inicial HTTP ou HTTPS. O padrão é uma página em branco. |
+| `--proxy` | HTTP, HTTPS, SOCKS5 ou `pending` para bloquear a abertura até a configuração. Omitir permite conexão direta. |
+| `--flags` | Uma única string com opções aceitas pelo provedor, por exemplo `'--locale pt-BR'`. |
+
+`profile list` retorna `profiles` e `profile create` retorna `profile`. Use `id` para identificar o perfil, `running` para verificar a sessão e `connection` para consultar o protocolo. A resposta omite o endereço do proxy, as notas, as flags e a página inicial. Evite colocar segredos em argumentos ou nomes de perfis. A criação valida a configuração. O teste de conectividade ocorre na abertura.
+
+O app grava as alterações sob bloqueio e substitui o arquivo de forma atômica. O editor aberto conserva o rascunho durante a atualização. Caso outra janela tenha modificado o mesmo perfil, reabra o editor antes de salvar.
+
+## Cores
+
+Em **Novo perfil** ou **Editar perfil**, clique no botão da paleta. Selecione a matiz na faixa e arraste no quadrado para ajustar saturação e brilho, ou digite seis dígitos no campo HEX. **Aplicar** ou Enter confirma a cor no rascunho. Esc cancela a prévia. Clique em **Salvar** para gravar o perfil. Para voltar à paleta padrão, clique em qualquer amostra.
+
 ## Navegação integrada
 
 **Acessar** conecta o painel à sessão atual. Clique em **+** para abrir uma aba com a barra de endereço em foco. Use o ícone de expansão ao lado de **Ir** para ocultar ou mostrar a biblioteca. Clique no título para trocar de aba ou no **×** para fechá-la. Fechar a última aba mantém o perfil ativo com uma página em branco. Use **Parar** na biblioteca para encerrar o perfil.
@@ -117,7 +142,11 @@ Fechar o gerenciador mantém os processos independentes. Use **Parar** antes de 
 
 ## Proxy
 
-Aceita HTTP e HTTPS sem autenticação, por exemplo `http://127.0.0.1:8080`. Vazio significa conexão direta. **Testar** e a abertura de perfis com proxy fazem uma requisição HEAD a https://example.com/ via CONNECT, com validação TLS, sem exceções de NO_PROXY e com limite de 8 s. Falha de conexão, autenticação exigida, falha de certificado ou destino de teste bloqueado impedem a abertura. O app não tenta novamente em modo direto.
+O app aceita HTTP, HTTPS e SOCKS5 sem credenciais nos provedores com suporte a proxy. Exemplos válidos incluem `http://127.0.0.1:8080`, `https://proxy.example.org:443` e `socks5://127.0.0.1:1080`. Um campo vazio indica conexão direta, exceto em perfis pendentes. Para liberar um perfil pendente, abra **Configurar**, informe um proxy ou confirme **Usar conexão direta** e salve.
+
+**Testar** verifica a conexão até https://example.com/ com validação TLS e limite de 8 segundos. No SOCKS5, a resolução do destino é solicitada ao servidor. Para compatibilidade com o CLI, o app inicia um adaptador HTTP restrito a `127.0.0.1` em uma porta temporária e testa o caminho completo antes de abrir o navegador. O adaptador acompanha o socket da sessão e pode permanecer ativo após fechar a interface. Outros processos locais podem acessar essa porta enquanto a sessão estiver ativa. O app bloqueia a abertura em caso de falha e não tenta conexão direta.
+
+Para SSH, use a porta de um túnel dinâmico já estabelecido pelo [OpenSSH](https://man.openbsd.org/ssh.1#D) como um proxy SOCKS5 local. Por exemplo, se o túnel escuta em `127.0.0.1:1080`, cadastre `socks5://127.0.0.1:1080`. O app não gerencia chaves SSH nem aceita `ssh://` diretamente.
 
 O teste também se aplica a endereços enviados pelo painel em perfis com proxy configurado. Ele não monitora continuamente cada requisição. Sessões já iniciadas por fora mantêm a configuração original do terminal. O gerenciador não conhece o proxy dessas sessões.
 

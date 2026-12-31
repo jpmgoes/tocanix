@@ -4,13 +4,13 @@
 
 Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma página no Camoufox dentro do app e deixar um teste no Firefox em segundo plano. Cada perfil tem sua própria pasta de dados, página inicial, modo de abertura e configuração de proxy.
 
-[Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
+[Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [CLI para agentes](#cli-para-agentes) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
 
 ![Biblioteca de perfis do Camoufox App](Previa.png)
 
 ## Instalação
 
-A versão **0.6.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
+A versão **0.7.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
 
 ### Executar a partir do código
 
@@ -48,7 +48,7 @@ Depois de executar `npm ci`, rode o script na raiz do projeto.
 ./bundle.sh
 ```
 
-O script cria `Camoufox.app` na pasta do projeto, inclui o Playwright Core, gera o ícone e verifica a assinatura local *ad hoc*. O pacote usa a compilação de desenvolvimento e depende do Node.js e dos navegadores instalados no Mac. O repositório contém o código para gerar o aplicativo.
+O script cria `Camoufox.app` na pasta do projeto, inclui o Playwright Core e o adaptador SOCKS5, gera o ícone e verifica a assinatura local *ad hoc*. O pacote usa a compilação de desenvolvimento e depende do Node.js e dos navegadores instalados no Mac. O repositório contém o código para gerar o aplicativo.
 
 ## Primeira sessão
 
@@ -72,11 +72,30 @@ Na barra lateral, abra o seletor com a bandeira e escolha **🇧🇷 Português 
 
 A barra lateral também permite alternar entre **Soft Dark**, **Soft Light** e **Papel**, além de silenciar os efeitos da interface sem afetar o áudio das páginas.
 
+## CLI para agentes
+
+O executável do projeto permite cadastrar perfis persistentes sem abrir o navegador. Execute na raiz do projeto, com o mesmo usuário do macOS que usa o aplicativo.
+
+```sh
+./camoufox-app profile create --name "Pesquisa IA" --engine camoufox \
+  --mode inside --color '#7254FF' --group "Pesquisa"
+./camoufox-app profile list
+./camoufox-app --help
+```
+
+O novo perfil aparece em **Todos os perfis** no próximo ciclo de leitura, normalmente em até dois segundos. Uma busca ativa pode ocultá-lo. A saída é JSON e inclui um identificador estável. Em caso de erro, o processo retorna código 1 e escreve JSON em stderr. Nomes repetidos são recusados. Consulte a lista antes de repetir uma criação.
+
+Use `--proxy socks5://127.0.0.1:1080` para um servidor SOCKS5 ativo nessa porta. Use `--proxy pending` para impedir a abertura até escolher a conexão. Sem essa opção, o perfil usa conexão direta. Veja a [referência do CLI](docs/guia.md#perfis-pelo-terminal).
+
+No editor, escolha uma das seis cores ou clique na paleta ao lado das amostras para ajustar a cor da raposa e inserir um código HEX.
+
+![Editor de cor em uma biblioteca de demonstração](docs/Cor.png)
+
 ## Provedores
 
 Um **provedor** é a integração que inicia e controla o navegador. O Camoufox usa uma versão modificada do Firefox. Para escolher entre o Chrome do Mac e o Firefox distribuído pelo Playwright, selecione **Playwright**. Por isso, sete provedores oferecem oito combinações no editor de perfis.
 
-| Provedor | Navegador | Janela nativa | Proxy HTTP(S) | Particularidade |
+| Provedor | Navegador | Janela nativa | HTTP, HTTPS e SOCKS5 | Particularidade |
 | --- | --- | :---: | :---: | --- |
 | [Camoufox CLI](https://github.com/Bin-Huang/camoufox-cli) | Firefox modificado | Sim | Sim | Descobre sessões criadas pelo CLI externo |
 | [Playwright](https://github.com/microsoft/playwright) | Chrome ou Firefox | Sim | Sim | Um pacote controla os dois navegadores |
@@ -113,7 +132,7 @@ camoufox-cli --session exemplo close
 ## Dados e privacidade
 
 - **Perfis** — as preferências ficam em `~/Library/Application Support/Camoufox App/profiles.json`. A pasta `data/<id>/<navegador>/` separa cookies e armazenamento por perfil e integração. Trocar de navegador mantém os dados anteriores. Essa separação não equivale a usar contas distintas do macOS.
-- **Proxy** — o campo vazio usa conexão direta. Com um proxy HTTP(S) sem credenciais, o app testa o acesso a `https://example.com/` antes de iniciar. Se o teste falhar, a abertura é bloqueada. O teste não monitora continuamente o tráfego de uma sessão ativa.
+- **Proxy** — o campo vazio usa conexão direta. Com um proxy HTTP, HTTPS ou SOCKS5 sem credenciais, o app testa o acesso a `https://example.com/` antes de iniciar. Se o teste falhar, a abertura é bloqueada. O teste não monitora continuamente o tráfego de uma sessão ativa.
 - **Logs** — o painel mantém até 300 operações em memória e oculta teclas, URLs de navegação, endereços de proxy e caminhos locais. Revise nomes de perfis e capturas antes de compartilhar um relato de erro.
 - **Pacotes** — o catálogo consulta npm, PyPI e GitHub Releases. As instalações gerenciadas ficam em `providers/` dentro da pasta de dados do app. Evite publicar essa pasta ou o conteúdo dos perfis.
 
@@ -126,6 +145,9 @@ Ao abrir um perfil, a interface envia o pedido ao gerenciador de sessões em Rus
 | Onde começar | Responsabilidade |
 | --- | --- |
 | [main.rs](src/main.rs) e [views.rs](src/views.rs) | Estado da interface, eventos, biblioteca, editor e painel de navegação |
+| [cli.rs](src/cli.rs) | Criação e consulta de perfis por linha de comando |
+| [picker.rs](src/picker.rs) e [color_view.rs](src/color_view.rs) | Conversão de cores e seleção visual |
+| [relay.rs](src/relay.rs) e [socks.mjs](src/socks.mjs) | Adaptação local de SOCKS5 por sessão |
 | [session.rs](src/session.rs) | Persistência, descoberta de sessões, validação de proxy e comunicação local |
 | [provider.rs](src/provider.rs) e [install.cjs](src/install.cjs) | Capacidades, opções permitidas, versões e instalação em diretórios separados |
 | [catalog.rs](src/catalog.rs) e [catalog_view.rs](src/catalog_view.rs) | Operações em segundo plano e tela de provedores |
