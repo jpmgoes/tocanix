@@ -12,7 +12,19 @@ Algumas capturas do navegador e do monitor mostram o nome anterior, Camoufox App
 
 ## Instalação
 
-A versão **0.11.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
+### Instalar no Mac com Apple Silicon
+
+1. Baixe o arquivo `.dmg` na [última versão do Tocanix](https://github.com/jpmgoes/tocanix/releases/latest). O arquivo `.sha256` permite conferir a integridade do download.
+2. Abra o DMG, arraste **Tocanix** para **Aplicativos** e ejete o volume.
+3. Abra o app em **Aplicativos** e escolha em **Provedores** quais integrações instalar. Para o perfil **Laboratório**, instale o Firefox do Playwright.
+
+![Instalador do Tocanix no Finder](docs/Instalador.png)
+
+O pacote inclui o cliente, o servidor local, Node.js, npm e as bibliotecas da ponte. Navegadores e ferramentas opcionais como `uv` são instalados separadamente. A versão **0.11.0** usa assinatura local *ad hoc*. O macOS pode bloquear a primeira abertura porque o app ainda não tem notarização da Apple.
+
+### Requisitos para desenvolvimento
+
+Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
 
 ### Executar a partir do código
 
@@ -52,6 +64,18 @@ Depois de executar `npm ci`, rode o script na raiz do projeto.
 ```
 
 O script cria `Tocanix.app` na pasta do projeto, inclui o Playwright Core e o adaptador SOCKS5, gera o ícone e verifica a assinatura local *ad hoc*. O pacote usa a compilação de desenvolvimento e depende do Node.js e dos navegadores instalados no Mac. O repositório contém o código para gerar o aplicativo.
+
+### Gerar o instalador
+
+No macOS, use o Swift do Xcode, [uv](https://github.com/astral-sh/uv) e a distribuição oficial do Node.js com o arquivo de licença e o npm no mesmo prefixo. Para gerar o pacote arm64, use um ambiente nativo Apple Silicon.
+
+```sh
+npm ci
+./installer.sh
+(cd dist && shasum -a 256 -c Tocanix-*.dmg.sha256)
+```
+
+O script cria uma compilação otimizada em uma pasta temporária dentro de `target`, desenha o fundo em duas resoluções e gera a imagem de disco em `dist`. Antes de entregar o arquivo, verifica o volume montado, a assinatura do aplicativo, o atalho para Aplicativos e a versão do CLI.
 
 ## Primeira sessão
 
@@ -93,7 +117,7 @@ No teste da imagem, seis agentes inspecionaram suas abas, clicaram no campo e es
 
 ### Listas e grades virtualizadas
 
-A biblioteca, o acesso rápido, o catálogo de provedores e as grades usam `uniform_list` do GPUI. O cliente monta as linhas visíveis e uma linha de medição. A faixa de abas usa `h_virtual_list` e os logs usam `ListState` para acomodar mensagens de alturas diferentes. Os ícones de cores personalizadas são gerados sob demanda.
+A biblioteca, o acesso rápido, o catálogo de provedores e as grades usam `uniform_list` do GPUI. O cliente monta as linhas visíveis e uma linha de medição. A faixa de abas usa `h_virtual_list` e os logs usam `ListState` para acomodar mensagens de alturas diferentes. Os ícones de cores personalizadas são gerados sob demanda. Nas listas e grades, o degradê de cada borda indica se ainda há conteúdo naquela direção. Ele desaparece ao chegar à extremidade.
 
 O Monitor verifica a área visível de cada grade, inclusive dentro dos cartões. Quando uma prévia sai da tela, o cliente libera a imagem e deixa de agendar capturas para ela. As abas seguem abertas. As consultas periódicas continuam detectando sessões externas e só voltam a enviar a lista de perfis salvos quando o arquivo muda. A biblioteca completa permanece disponível em memória para buscas.
 

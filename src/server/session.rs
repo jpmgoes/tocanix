@@ -377,6 +377,13 @@ fn check_proxy(proxy: &str, p: Option<&Profile>) -> Result<()> {
 }
 
 pub(crate) fn bin(name: &str) -> Result<PathBuf> {
+    // The DMG includes a matched Node/npm pair. Source builds still use PATH.
+    if name == "node" && cfg!(target_os = "macos") {
+        let node = bridge_dir().join("runtime/bin/node");
+        if node.is_file() {
+            return Ok(node);
+        }
+    }
     let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
         .filter(|p| p.is_absolute() && !p.ends_with("shims"))
         .collect();
