@@ -63,8 +63,7 @@ impl Palette {
         }
     }
 }
-pub const TONES: [u32; 6] = [0xff9262, 0x8aaeff, 0xb294ff, 0x5bc6a5, 0xed85a2, 0xeabc59];
-
+pub use camoufox_app::session::TONES;
 fn put(im: &mut RgbaImage, x: i32, y: i32, c: u32) {
     if x >= 0 && y >= 0 && (x as u32) < im.width() && (y as u32) < im.height() {
         im.put_pixel(
@@ -224,7 +223,7 @@ fn panorama(theme: usize) -> RgbaImage {
 }
 pub struct Art {
     pub providers: [Texture; 7],
-    pub icons: Vec<Texture>,
+    pub icons: std::collections::HashMap<u32, Texture>,
     pub scenes: Vec<[Texture; 2]>,
 }
 impl Art {
@@ -246,7 +245,7 @@ impl Art {
                         .to_rgba8(),
                 )
             }),
-            icons: TONES.map(|c| texture(fox(c, 8))).into(),
+            icons: TONES.map(|c| (c, texture(fox(c, 8)))).into(),
             scenes: (0..3)
                 .map(|i| {
                     let pic = panorama(i);

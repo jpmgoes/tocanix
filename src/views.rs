@@ -1,6 +1,8 @@
 use super::*;
 #[path = "catalog_view.rs"]
 mod catalog_view;
+#[path = "color_view.rs"]
+mod color_view;
 use art::TONES;
 use gpui_component::{Icon, IconName as I, Sizable, input::Input};
 fn row() -> Div {
@@ -225,7 +227,7 @@ fn button(
     } else {
         (1. - Motion::elapsed(&motion.released, &id, 0.17)).powi(3)
     };
-    let primary = matches!(id.as_ref(), "new" | "save-run" | "pkg-get");
+    let primary = matches!(id.as_ref(), "new" | "save-run" | "pkg-get" | "color-apply");
     let raised = primary
         || id.starts_with("go-")
         || matches!(
@@ -406,8 +408,8 @@ fn font_for(paper: bool) -> Font {
     f
 }
 impl Desk {
-    fn portrait(&self, index: usize, n: f32, c: Palette) -> Div {
-        let mut bg = rgb(TONES[index]);
+    fn portrait(&self, tone: u32, n: f32, c: Palette) -> Div {
+        let mut bg = rgb(tone);
         bg.a = 0.14;
         row()
             .justify_center()
@@ -417,7 +419,7 @@ impl Desk {
             .flex_shrink_0()
             .border_1()
             .border_color(bg)
-            .child(img(self.art.icons[index].clone()).size(px(n * 0.78)))
+            .child(img(self.art.icons[&tone].clone()).size(px(n * 0.78)))
             .text_color(c.fg)
     }
     fn sidebar(&self, c: Palette, cx: &mut Cx) -> Div {
@@ -442,7 +444,7 @@ impl Desk {
                     .px_2()
                     .gap_2()
                     .mb(px(34.))
-                    .child(img(self.art.icons[0].clone()).size(px(36.)))
+                    .child(img(self.art.icons[&TONES[0]].clone()).size(px(36.)))
                     .child(title(l::brand(), 20., c.fg)),
             )
             .child(
@@ -544,7 +546,7 @@ impl Desk {
                 .h(px(40.))
                 .when(chosen, |b| b.bg(c.hover))
                 .child(library_item(
-                    self.portrait(p.color, 25., c),
+                    self.portrait(p.tone(), 25., c),
                     label(p.name.clone(), 14., c.fg)
                         .truncate()
                         .overflow_hidden(),
@@ -920,7 +922,7 @@ impl Desk {
                     .bg(c.card)
                     .px(px(17.))
                     .gap(px(13.))
-                    .child(self.portrait(p.color, 46., c))
+                    .child(self.portrait(p.tone(), 46., c))
                     .child(
                         col()
                             .flex_1()
@@ -1002,20 +1004,27 @@ impl Desk {
     }
     fn editor(&self, e: &Editor, c: Palette, w: &Window, cx: &mut Cx) -> Div {
         let d = &e.draft;
-        let mut colors = row().gap_2();
+        let mut colors = row().gap(px(6.)).flex_shrink_0();
         for (i, color) in TONES.iter().enumerate() {
             colors = colors.child(
                 button(format!("color{i}"), c, cx, move |s, _, _| {
-                    s.editor.as_mut().unwrap().draft.color = i
+                    let draft = &mut s.editor.as_mut().unwrap().draft;
+                    draft.color = i;
+                    draft.custom_color = None;
                 })
                 .size(px(29.))
                 .rounded_full()
                 .px_0()
                 .border_2()
-                .border_color(if d.color == i { c.fg } else { c.bg })
+                .border_color(if d.custom_color.is_none() && d.color == i {
+                    c.fg
+                } else {
+                    c.bg
+                })
                 .child(div().size(px(19.)).rounded_full().bg(rgb(*color))),
             );
         }
+        colors = colors.child(self.color_button(e, c, cx));
         let engine = d.engine;
         let mut providers = col().gap_2().flex_shrink_0();
         for chunk in provider::ALL.chunks(4) {
@@ -1210,7 +1219,7 @@ impl Desk {
                 col().gap_2().child(heading(l::name_color(), c)).child(
                     row()
                         .gap_4()
-                        .child(self.portrait(d.color, 40., c))
+                        .child(self.portrait(e.preview(), 40., c))
                         .child(entry(&e.name, c, w, cx))
                         .child(colors),
                 ),
@@ -1602,7 +1611,7 @@ impl Desk {
                         gpui_component::tooltip::Tooltip::new(l::back_library()).build(w, cx)
                     }),
             )
-            .child(self.portrait(v.profile.color, 32., c))
+            .child(self.portrait(v.profile.tone(), 32., c))
             .child(title(v.profile.name.clone(), 18., c.fg).truncate())
             .child(spacer())
             .when(v.navigating || v.frame.is_none(), |r| {
@@ -1707,6 +1716,7 @@ impl Desk {
 }
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        self.sync_icons(w);
         let t = ease(self.transition);
         let f = ease(self.theme_at);
         let log_t = self.logs.progress();
@@ -1781,6 +1791,16 @@ impl Render for Desk {
             .font(font_for(false))
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
                 let k = &ev.keystroke;
+                if s.picker().is_some() {
+                    match k.key.as_str() {
+                        "escape" => s.close_picker(false, w, cx),
+                        "enter" => s.close_picker(true, w, cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if s.language_menu.is_some() {
                     match k.key.as_str() {
                         "escape" => s.language_menu = None,
@@ -1893,6 +1913,9 @@ impl Render for Desk {
                     .opacity(log_t)
                     .child(self.log_panel(c, cx)),
             );
+        }
+        if let Some(picker) = self.picker() {
+            screen = screen.child(self.color_panel(picker, c, w, cx));
         }
         if let Some((msg, at)) = &self.notice {
             let enter = ease(*at)

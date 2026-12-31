@@ -1,6 +1,8 @@
 use camoufox_app::locale as l;
 mod catalog;
+mod cli;
 mod console;
+mod picker;
 use camoufox_app::provider;
 use catalog::{Catalog, Job};
 mod sound;
@@ -35,6 +37,7 @@ enum Event {
     Package(Engine, Outcome),
     Navigating(u64, bool),
     Scan(Vec<Profile>, Vec<String>),
+    Profiles(Vec<Profile>, Vec<Profile>),
     Launch(Profile, Outcome),
     Closed(String, Outcome),
     Check(String, Outcome),
@@ -53,6 +56,8 @@ enum Event {
 struct Editor {
     draft: Profile,
     creating: bool,
+    original: Option<Profile>,
+    picker: Option<picker::Picker>,
     name: InputBox,
     url: InputBox,
     proxy: InputBox,
@@ -177,6 +182,11 @@ impl Desk {
                                     .filter(|p| p.engine != Engine::Camoufox && p.live())
                                     .map(Profile::key)
                                     .collect();
+                                if let Ok(latest) = Library::read()
+                                    && profiles != latest.profiles
+                                {
+                                    let _ = tx.send(Event::Profiles(profiles, latest.profiles));
+                                }
                                 let _ = tx.send(Event::Scan(cli, other));
                             });
                         }
@@ -244,7 +254,13 @@ impl Desk {
         } else {
             self.play(Cue::Switch);
         }
-        if self.read_only || self.lib.save().is_err() {
+        if self.read_only
+            || Library::update(|lib| {
+                lib.muted = self.lib.muted;
+                Ok(())
+            })
+            .is_err()
+        {
             self.notify_with(Cue::Warning, l::mute_failed());
         }
     }
@@ -284,7 +300,13 @@ impl Desk {
             hint(&item.options, l::defaults_hint());
         }
         self.notice = None;
-        if self.read_only || self.lib.save().is_err() {
+        if self.read_only
+            || Library::update(|lib| {
+                lib.language = self.lib.language;
+                Ok(())
+            })
+            .is_err()
+        {
             self.warn(l::language_failed());
         }
         cx.notify();
@@ -322,6 +344,18 @@ impl Desk {
                 if let Some(v) = self.viewer.as_mut().filter(|v| v.epoch == epoch) {
                     v.navigating = on;
                 }
+            }
+            Event::Profiles(before, after) => {
+                // Ignore scans overtaken by a local write. The next scan will retry.
+                if self.read_only || self.lib.profiles != before {
+                    return;
+                }
+                for profile in &after {
+                    if !before.iter().any(|p| p.id == profile.id) {
+                        activity::note(Some(profile), "CLI", l::cli_created());
+                    }
+                }
+                self.lib.profiles = after;
             }
             Event::Scan(mut cli, other) => {
                 let mut found = vec![];
@@ -496,7 +530,13 @@ impl Desk {
         self.lib.theme = i;
         self.theme_at = Instant::now();
         theme(i, w, cx);
-        if !self.read_only && self.lib.save().is_err() {
+        if !self.read_only
+            && Library::update(|lib| {
+                lib.theme = self.lib.theme;
+                Ok(())
+            })
+            .is_err()
+        {
             self.warn(l::theme_failed());
         }
     }
@@ -511,12 +551,13 @@ impl Desk {
         }
         self.home(w);
         let creating = p.is_none();
+        let original = p.clone();
         let draft = p.unwrap_or_else(|| {
             Profile::new(
                 "",
                 Engine::Camoufox,
                 Mode::Inside,
-                self.lib.profiles.len() % 6,
+                self.lib.profiles.len() % session::TONES.len(),
             )
         });
         let name = field(&draft.name, l::name_hint(), w, cx);
@@ -537,6 +578,8 @@ impl Desk {
             flags,
             draft,
             creating,
+            original,
+            picker: None,
             name,
             url,
             proxy,
@@ -552,30 +595,10 @@ impl Desk {
             Err(e) => return self.warn(e.to_string()),
         };
         p.proxy = text(&ed.proxy, cx);
-        if let Err(e) = p.validate() {
-            return self.warn(e.to_string());
+        match Library::update(|lib| lib.put(p.clone(), ed.original.as_ref())) {
+            Ok(lib) => self.lib.profiles = lib.profiles,
+            Err(err) => return self.warn(l::save_failed(err)),
         }
-        if self
-            .lib
-            .profiles
-            .iter()
-            .any(|q| q.id != p.id && q.name.to_lowercase() == p.name.to_lowercase())
-        {
-            return self.warn(l::duplicate_name());
-        }
-        let mut lib = self.lib.clone();
-        if let Some(old) = lib.profiles.iter_mut().find(|q| q.id == p.id) {
-            if old.live() {
-                return self.warn(l::active_edit());
-            }
-            *old = p.clone();
-        } else {
-            lib.profiles.push(p.clone());
-        }
-        if let Err(e) = lib.save() {
-            return self.warn(l::save_failed(e));
-        }
-        self.lib = lib;
         self.filter = 0;
         self.search.update(cx, |s, cx| s.set_value("", w, cx));
         self.home(w);
@@ -863,6 +886,11 @@ actions!(camoufox_app, [Quit]);
 fn main() {
     if let Some(out) = std::env::args().nth(1).filter(|s| s == "target/mark.png") {
         art::fox(art::TONES[0], 64).save(out).unwrap();
+        return;
+    }
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if !args.is_empty() && !args[0].starts_with("-psn_") {
+        cli::run(&args);
         return;
     }
     Application::new()

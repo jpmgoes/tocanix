@@ -20,6 +20,17 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
+pub const TONES: [u32; 6] = [0xff9262, 0x8aaeff, 0xb294ff, 0x5bc6a5, 0xed85a2, 0xeabc59];
+
+pub fn parse_color(value: &str) -> Result<u32> {
+    let digits = value.strip_prefix('#').unwrap_or(value);
+    ensure!(
+        digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()),
+        l::color_hint()
+    );
+    Ok(u32::from_str_radix(digits, 16)?)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Engine {
     Camoufox,
@@ -55,6 +66,8 @@ pub struct Profile {
     pub url: String,
     pub proxy: String,
     pub color: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_color: Option<String>,
     #[serde(default)]
     pub flags: String,
     #[serde(skip)]
@@ -68,11 +81,18 @@ impl Profile {
             engine,
             mode,
             color,
+            custom_color: None,
             proxy: String::new(),
             url: "about:blank".into(),
             flags: String::new(),
             external: false,
         }
+    }
+    pub fn tone(&self) -> u32 {
+        self.custom_color
+            .as_deref()
+            .and_then(|s| parse_color(s).ok())
+            .unwrap_or_else(|| TONES[self.color])
     }
     pub fn key(&self) -> String {
         format!("{}:{}", self.engine.label(), self.id)
@@ -107,7 +127,9 @@ impl Profile {
     }
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            !self.name.trim().is_empty() && self.name.chars().count() <= 48,
+            !self.name.trim().is_empty()
+                && self.name.chars().count() <= 48
+                && !self.name.contains(char::is_control),
             l::name_invalid()
         );
         ensure!(
@@ -116,7 +138,10 @@ impl Profile {
                 && self.id[3..].chars().all(|c| c.is_ascii_hexdigit()),
             l::id_invalid()
         );
-        ensure!(self.color < 6, l::color_invalid());
+        ensure!(self.color < TONES.len(), l::color_invalid());
+        if let Some(ref color) = self.custom_color {
+            parse_color(color)?;
+        }
         self.engine.settings(&self.flags)?;
         ensure!(
             self.engine.window() || self.mode != Mode::Window,
@@ -174,11 +199,26 @@ pub struct Library {
     pub theme: usize,
 }
 impl Library {
-    pub fn load() -> Result<Self> {
+    // Lock a stable sibling: profiles.json is atomically replaced on every write.
+    fn lock() -> Result<fs::File> {
         fs::create_dir_all(root())?;
         fs::set_permissions(root(), fs::Permissions::from_mode(0o700))?;
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(root().join("profiles.lock"))?;
+        lock.lock()?;
+        Ok(lock)
+    }
+    pub fn load() -> Result<Self> {
+        let _guard = Self::lock()?;
+        Self::load_locked()
+    }
+    fn load_locked() -> Result<Self> {
         let path = root().join("profiles.json");
-        if !path.exists() {
+        if !path.try_exists()? {
             let lib = Self {
                 language: l::current(),
                 muted: false,
@@ -189,17 +229,48 @@ impl Library {
                     Profile::new(l::lab(), Engine::Firefox, Mode::Headless, 2),
                 ],
             };
-            lib.save()?;
+            lib.write_locked()?;
             return Ok(lib);
         }
-        let lib: Self = serde_json::from_slice(&fs::read(path)?)?;
+        Self::read()
+    }
+    pub fn read() -> Result<Self> {
+        let lib: Self = serde_json::from_slice(&fs::read(root().join("profiles.json"))?)?;
         ensure!(lib.theme < 3, l::theme_invalid());
         for p in &lib.profiles {
             p.validate()?;
         }
         Ok(lib)
     }
-    pub fn save(&self) -> Result<()> {
+    // All writers re-read the current library under the same lock. A stale
+    // window changing a preference must not overwrite profiles added by a CLI.
+    pub fn update(change: impl FnOnce(&mut Self) -> Result<()>) -> Result<Self> {
+        let _guard = Self::lock()?;
+        let mut current = Self::load_locked()?;
+        change(&mut current)?;
+        current.write_locked()?;
+        Ok(current)
+    }
+    pub fn put(&mut self, p: Profile, expected: Option<&Profile>) -> Result<()> {
+        p.validate()?;
+        ensure!(
+            !self
+                .profiles
+                .iter()
+                .any(|q| q.id != p.id && q.name.to_lowercase() == p.name.to_lowercase()),
+            l::duplicate_name()
+        );
+        let old = self.profiles.iter_mut().find(|q| q.id == p.id);
+        ensure!(old.as_deref() == expected, l::profile_changed());
+        if let Some(old) = old {
+            ensure!(!old.live(), l::active_edit());
+            *old = p;
+        } else {
+            self.profiles.push(p);
+        }
+        Ok(())
+    }
+    fn write_locked(&self) -> Result<()> {
         let tmp = root().join(format!("{}.tmp", Uuid::new_v4()));
         let mut f = fs::OpenOptions::new()
             .create_new(true)
