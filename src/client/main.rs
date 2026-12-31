@@ -4,6 +4,7 @@ mod connection;
 use connection::Protocol;
 mod ipc;
 mod monitor;
+mod server;
 use camoufox_app::shared::protocol::{Job, Request};
 use std::sync::atomic::{AtomicBool, Ordering};
 mod console;
@@ -37,6 +38,7 @@ type InputBox = Entity<InputState>;
 type Cx<'a> = Context<'a, Desk>;
 type Outcome = Result<(), String>;
 enum Event {
+    Server(Box<server::Attempt>),
     ServerDown,
     Board(monitor::Update),
     GridTabs(u64, Vec<session::Tab>),
@@ -98,6 +100,7 @@ struct Viewer {
     epoch: u64,
 }
 struct Desk {
+    servers: server::Servers,
     board: monitor::Board,
     last_tabs: HashMap<String, String>,
     language_menu: Option<Instant>,
@@ -160,7 +163,14 @@ fn ease(at: Instant) -> f32 {
 }
 impl Desk {
     fn new(w: &mut Window, cx: &mut Cx) -> Self {
-        let result = ipc::connect();
+        let config = server::Endpoint::read();
+        let endpoint = config.as_ref().cloned().unwrap_or_default();
+        let result = config
+            .and_then(|target| ipc::open(&target))
+            .map(|(conn, lib)| {
+                ipc::activate(conn);
+                lib
+            });
         let read_only = result.is_err();
         let notice = result
             .as_ref()
@@ -189,7 +199,7 @@ impl Desk {
                             next = Instant::now() + Duration::from_millis(1250);
                             let tx = s.tx.clone();
                             let profiles = s.lib.profiles.clone();
-                            thread::spawn(move || {
+                            ipc::worker(move || {
                                 if let Ok((latest, cli, other)) =
                                     ipc::call::<(Vec<Profile>, Vec<Profile>, Vec<String>)>(
                                         Request::Scan,
@@ -230,6 +240,7 @@ impl Desk {
         let base_focus = cx.focus_handle();
         base_focus.focus(w);
         Self {
+            servers: server::Servers::new(endpoint, read_only, w, cx),
             board: Default::default(),
             last_tabs: HashMap::new(),
             language_menu: None,
@@ -299,6 +310,7 @@ impl Desk {
             input.update(cx, |field, cx| field.set_placeholder(label, w, cx));
         };
         hint(&self.search, l::search());
+        hint(&self.servers.host, l::ssh_hint());
         if let Some(ed) = &self.editor {
             hint(&ed.tag, l::tag_hint());
             hint(&ed.name, l::name_hint());
@@ -318,12 +330,14 @@ impl Desk {
     }
     fn handle(&mut self, ev: Event, w: &mut Window, cx: &mut Cx) {
         match ev {
+            Event::Server(a) => self.connected(*a, w, cx),
             Event::ServerDown => {
                 if self.read_only {
                     return;
                 }
                 self.read_only = true;
                 self.home(w);
+                self.servers.visible = true;
                 self.active.clear();
                 self.warn(l::service_down());
             }
@@ -550,6 +564,7 @@ impl Desk {
         cx.notify()
     }
     fn home(&mut self, w: &mut Window) {
+        self.servers.visible = false;
         self.catalog.visible = false;
         self.board.visible = false;
         self.board.clear(w);
@@ -713,7 +728,7 @@ impl Desk {
             return;
         }
         let tx = self.tx.clone();
-        thread::spawn(move || {
+        ipc::worker(move || {
             let out = ipc::apply(Request::Start(p.clone())).map_err(|e| e.to_string());
             let _ = tx.send(Event::Launch(p, out));
         });
@@ -732,7 +747,7 @@ impl Desk {
             return;
         }
         let tx = self.tx.clone();
-        thread::spawn(move || {
+        ipc::worker(move || {
             let result = ipc::apply(Request::Check(path.clone())).map_err(|e| e.to_string());
             let _ = tx.send(Event::Check(key, path, result));
         });
@@ -742,7 +757,7 @@ impl Desk {
             return;
         }
         let tx = self.tx.clone();
-        thread::spawn(move || {
+        ipc::worker(move || {
             let out = ipc::apply(Request::Stop(p.clone())).map_err(|e| e.to_string());
             let _ = tx.send(Event::Closed(p.key(), out));
         });
@@ -851,7 +866,7 @@ impl Desk {
             epoch,
         });
         let tx = self.tx.clone();
-        thread::spawn(move || {
+        ipc::worker(move || {
             let mut tab = if p.engine == Engine::Camoufox {
                 remembered
             } else {

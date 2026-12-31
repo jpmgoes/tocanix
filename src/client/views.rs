@@ -7,6 +7,8 @@ mod color_view;
 mod connection_view;
 #[path = "monitor_view.rs"]
 mod monitor_view;
+#[path = "server_view.rs"]
+mod server_view;
 use art::TONES;
 use gpui_component::{Icon, IconName as I, Sizable, input::Input};
 fn row() -> Div {
@@ -231,7 +233,10 @@ fn button(
     } else {
         (1. - Motion::elapsed(&motion.released, &id, 0.17)).powi(3)
     };
-    let primary = matches!(id.as_ref(), "new" | "save-run" | "pkg-get" | "color-apply");
+    let primary = matches!(
+        id.as_ref(),
+        "new" | "server-connect" | "save-run" | "pkg-get" | "color-apply"
+    );
     let raised = primary
         || id.starts_with("go-")
         || matches!(
@@ -484,7 +489,8 @@ impl Desk {
         .into_iter()
         .enumerate()
         {
-            let chosen = !self.catalog.visible
+            let chosen = !self.servers.visible
+                && !self.catalog.visible
                 && !self.board.visible
                 && self.filter == i
                 && self.editor.is_none()
@@ -542,6 +548,34 @@ impl Desk {
                 } else {
                     label(self.catalog.ready().to_string(), 13., fg).into_any_element()
                 },
+            )),
+        );
+        let chosen = self.servers.visible;
+        let fg = if chosen { c.accent } else { c.fg };
+        side = side.child(
+            button("server", c, cx, |s, w, _| {
+                s.home(w);
+                s.servers.visible = true;
+                if s.read_only {
+                    s.notice = None;
+                }
+            })
+            .h(px(39.))
+            .mb_1()
+            .gap(px(10.))
+            .when(chosen, |b| b.bg(c.tint))
+            .child(library_item(
+                icon(I::Globe, fg),
+                title(l::server(), 14., fg),
+                label(
+                    if self.servers.current.remote {
+                        "VPS"
+                    } else {
+                        l::server_local()
+                    },
+                    12.,
+                    c.muted,
+                ),
             )),
         );
         side = side.child(
@@ -1873,7 +1907,9 @@ impl Render for Desk {
             w.request_animation_frame();
         }
         let c = Palette::at(self.prev_theme, self.lib.theme, f);
-        let content = if self.catalog.visible {
+        let content = if self.servers.visible {
+            self.server_page(c, w, cx)
+        } else if self.catalog.visible {
             self.marketplace(c, w, cx)
         } else if self.board.visible {
             self.profile_matrix(w, c, cx)
@@ -2029,7 +2065,8 @@ impl Render for Desk {
                                 cx,
                             );
                         }
-                        "f" if !s.board.visible
+                        "f" if !s.servers.visible
+                            && !s.board.visible
                             && !s.catalog.visible
                             && s.editor.is_none()
                             && s.viewer.is_none() =>
@@ -2060,6 +2097,9 @@ impl Render for Desk {
                 {
                     s.back_to_board(w);
                     cx.stop_propagation();
+                    cx.notify();
+                } else if k.key == "escape" && s.servers.visible {
+                    s.home(w);
                     cx.notify();
                 } else if k.key == "escape" && s.catalog.visible {
                     s.hide_catalog(w);

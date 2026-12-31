@@ -22,6 +22,7 @@ pub struct Package {
 
 #[derive(Serialize, Deserialize)]
 pub enum Request {
+    Hello,
     Load,
     Scan,
     Save(Profile, Box<Option<Profile>>),
@@ -49,6 +50,7 @@ pub enum Reply {
     Step(u64, String),
     Failure(u64, String),
     Data(u64, Value),
+    Jpeg(u64, Value, usize),
     Image(u64, Value, u32, u32),
 }
 

@@ -14,7 +14,7 @@ options = cfg["options"]
 headless = cfg["mode"] != "Window"
 profile = cfg["dir"]
 size = options.get("viewport", {"width": 1280, "height": 800})
-chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform=="darwin" else "/opt/google/chrome/chrome"
 
 
 async def launch(stack):

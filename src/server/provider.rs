@@ -140,7 +140,7 @@ pub fn latest(e: Engine) -> Result<(String, String)> {
     let raw = match e {
         BrowserUse | Crawl4AI | Skyvern => j["info"]["version"].as_str(),
         Obscura => {
-            let name = format!("obscura-{}-macos.tar.gz", env::consts::ARCH);
+            let name = format!("obscura-{}-{}.tar.gz", env::consts::ARCH, env::consts::OS);
             digest = j["assets"]
                 .as_array()
                 .and_then(|a| a.iter().find(|a| a["name"] == name))

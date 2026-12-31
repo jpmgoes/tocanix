@@ -67,7 +67,7 @@ impl Catalog {
             }
             item.checking = true;
             let tx = tx.clone();
-            thread::spawn(move || {
+            ipc::worker(move || {
                 let v = ipc::call::<String>(Request::Latest(e)).ok();
                 let _ = tx.send(Event::Version(e, v));
             });
@@ -80,6 +80,7 @@ impl Desk {
             self.home(w);
         }
         self.base_focus.focus(w);
+        self.servers.visible = false;
         self.catalog.visible = true;
         self.catalog.chosen = e.group();
         self.catalog.confirm = false;
@@ -115,7 +116,7 @@ impl Desk {
         item.job = Some(l::preparing().into());
         item.error = None;
         let tx = self.tx.clone();
-        thread::spawn(move || {
+        ipc::worker(move || {
             let result = ipc::manage(e, job, |step| {
                 let _ = tx.send(Event::Progress(e, step));
             });

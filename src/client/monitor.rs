@@ -50,7 +50,7 @@ fn workers(events: Sender<Event>) -> Sender<Sample> {
     for _ in 0..PARALLEL {
         let recv = recv.clone();
         let tx = events.clone();
-        thread::spawn(move || {
+        ipc::worker(move || {
             loop {
                 let Ok(Sample {
                     profile,
@@ -203,7 +203,7 @@ impl Desk {
                 let tx = self.tx.clone();
                 let tab = self.last_tabs.get(&key).cloned();
                 let p = profile.clone();
-                thread::spawn(move || {
+                ipc::worker(move || {
                     let tabs = ipc::call(Request::Tabs(p, tab)).ok();
                     let _ = tx.send(Event::Board(Update::List(id, key, tabs)));
                 });

@@ -8,7 +8,7 @@ use std::{
     io::BufReader,
     process::{ChildStdin, Command, Stdio},
     sync::{
-        Mutex, OnceLock,
+        Mutex,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -19,17 +19,37 @@ enum Message {
     Done(Result<Payload>),
 }
 type Pending = Arc<Mutex<HashMap<u64, Sender<Message>>>>;
-struct Connection {
+pub struct Connection {
+    online: AtomicBool,
     input: Mutex<ChildStdin>,
     pending: Pending,
     sequence: AtomicU64,
 }
-static ONLINE: AtomicBool = AtomicBool::new(false);
-pub fn available() -> bool {
-    ONLINE.load(Ordering::Acquire)
+static SERVICE: Mutex<Option<Arc<Connection>>> = Mutex::new(None);
+thread_local! {static BOUND:std::cell::OnceCell<Option<Arc<Connection>>>=const{std::cell::OnceCell::new()};}
+fn current() -> Option<Arc<Connection>> {
+    BOUND.with(|slot| {
+        slot.get()
+            .cloned()
+            .unwrap_or_else(|| SERVICE.lock().unwrap().clone())
+    })
 }
-static SERVICE: OnceLock<Connection> = OnceLock::new();
-
+// A worker keeps its original endpoint even if the user switches servers.
+pub fn worker(job: impl FnOnce() + Send + 'static) {
+    let service = current();
+    thread::spawn(move || {
+        BOUND.with(|slot| {
+            let _ = slot.set(service);
+        });
+        job()
+    });
+}
+pub fn available() -> bool {
+    current().is_some_and(|c| c.online.load(Ordering::Acquire))
+}
+pub fn activate(c: Arc<Connection>) {
+    *SERVICE.lock().unwrap() = Some(c);
+}
 fn executable() -> Command {
     Command::new(
         std::env::current_exe()
@@ -39,13 +59,36 @@ fn executable() -> Command {
 }
 pub fn cli(args: &[String]) {
     use std::os::unix::process::CommandExt;
+    if args.first().is_some_and(|arg| arg == "--remote") {
+        let send = || -> Result<i32> {
+            let mut proc = server::Endpoint::read()?
+                .ssh("--cli-json")?
+                .stdin(Stdio::piped())
+                .spawn()?;
+            serde_json::to_writer(proc.stdin.take().unwrap(), &args[1..])?;
+            Ok(proc.wait()?.code().unwrap_or(1))
+        };
+        match send() {
+            Ok(code) => std::process::exit(code),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+        }
+    }
     let err = executable().args(args).exec();
     eprintln!("{} {err}", l::service_down());
     std::process::exit(1)
 }
-pub fn connect() -> Result<Library> {
-    let mut child = executable()
-        .arg("--stdio")
+pub fn open(target: &server::Endpoint) -> Result<(Arc<Connection>, Library)> {
+    let mut cmd = if target.remote {
+        target.ssh("--remote-stdio")?
+    } else {
+        let mut c = executable();
+        c.arg("--stdio");
+        c
+    };
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -54,12 +97,23 @@ pub fn connect() -> Result<Library> {
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     let pending = Pending::default();
     let waiters = pending.clone();
-    ONLINE.store(true, Ordering::Release);
+    let service = Arc::new(Connection {
+        online: AtomicBool::new(true),
+        input,
+        pending,
+        sequence: AtomicU64::new(1),
+    });
+    let reader_service = Arc::downgrade(&service);
     thread::spawn(move || {
         while let Ok(reply) = protocol::read::<Reply>(&mut reader) {
             let (id, result) = match reply {
                 Reply::Log(row) => {
-                    row.publish();
+                    if reader_service
+                        .upgrade()
+                        .is_some_and(|s| current().is_some_and(|c| Arc::ptr_eq(&c, &s)))
+                    {
+                        row.publish();
+                    }
                     continue;
                 }
                 Reply::Step(id, step) => {
@@ -70,6 +124,27 @@ pub fn connect() -> Result<Library> {
                 }
                 Reply::Failure(id, msg) => (id, Err(anyhow::Error::msg(msg))),
                 Reply::Data(id, data) => (id, Ok((data, None))),
+                Reply::Jpeg(id, data, n) => {
+                    use std::io::Read;
+                    if n > 32 * 1024 * 1024 {
+                        break;
+                    }
+                    let mut bytes = vec![0; n];
+                    if reader.read_exact(&mut bytes).is_err() {
+                        break;
+                    }
+                    let mut decoder = ::image::ImageReader::with_format(
+                        std::io::Cursor::new(bytes),
+                        ::image::ImageFormat::Jpeg,
+                    );
+                    let mut limits = ::image::Limits::default();
+                    limits.max_alloc = Some(128 * 1024 * 1024);
+                    limits.max_image_width = Some(8192);
+                    limits.max_image_height = Some(8192);
+                    decoder.limits(limits);
+                    let Ok(im) = decoder.decode() else { break };
+                    (id, Ok((data, Some(im.into_rgba8()))))
+                }
                 Reply::Image(id, data, w, h) => {
                     let Ok(image) = protocol::pixels(&mut reader, w, h) else {
                         break;
@@ -81,30 +156,43 @@ pub fn connect() -> Result<Library> {
                 let _ = sender.send(Message::Done(result));
             }
         }
-        ONLINE.store(false, Ordering::Release);
+        if let Some(c) = reader_service.upgrade() {
+            c.online.store(false, Ordering::Release);
+        }
         waiters.lock().unwrap().clear();
         drop(reader);
         let _ = child.wait();
     });
-    SERVICE
-        .set(Connection {
-            input,
-            pending,
-            sequence: AtomicU64::new(1),
-        })
-        .ok()
-        .context(l::service_down())?;
-    call(Request::Load)
-}
-fn exchange(req: Request, mut step: impl FnMut(String)) -> Result<Payload> {
-    if !available() {
-        bail!(l::service_down());
+    let hello = exchange_on(&service, Request::Hello, |_| {})
+        .context(l::ssh_failed())?
+        .0;
+    if hello.as_str() != Some(env!("CARGO_PKG_VERSION")) {
+        bail!(l::server_version(env!("CARGO_PKG_VERSION")));
     }
-    let service = SERVICE.get().context(l::service_down())?;
+    let lib: Library = serde_json::from_value(exchange_on(&service, Request::Load, |_| {})?.0)?;
+    anyhow::ensure!(
+        lib.theme < 3 && lib.profiles.iter().all(|p| p.color < session::TONES.len()),
+        l::read_failed(l::incomplete())
+    );
+    Ok((service, lib))
+}
+fn exchange(req: Request, step: impl FnMut(String)) -> Result<Payload> {
+    let service = current().context(l::service_down())?;
+    exchange_on(&service, req, step)
+}
+fn exchange_on(
+    service: &Connection,
+    req: Request,
+    mut step: impl FnMut(String),
+) -> Result<Payload> {
+    if !service.online.load(Ordering::Acquire) {
+        bail!(l::service_down())
+    }
     let id = service.sequence.fetch_add(1, Ordering::Relaxed);
     let timeout = Duration::from_secs(match &req {
         Request::Manage(..) | Request::Start(_) => 1200,
         Request::Latest(_) | Request::Command(..) => 60,
+        Request::Hello => 12,
         Request::Load
         | Request::Package(_)
         | Request::Scan

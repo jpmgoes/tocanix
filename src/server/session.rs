@@ -125,8 +125,11 @@ pub fn root() -> PathBuf {
     env::var_os("CAMOUFOX_APP_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(env::var_os("HOME").unwrap())
-                .join("Library/Application Support/Camoufox App")
+            PathBuf::from(env::var_os("HOME").unwrap()).join(if cfg!(target_os = "macos") {
+                "Library/Application Support/Camoufox App"
+            } else {
+                ".local/share/camoufox-app"
+            })
         })
 }
 impl Library {
@@ -363,7 +366,11 @@ pub fn start(p: &Profile) -> Result<()> {
         Engine::Chrome | Engine::BrowserUse | Engine::Skyvern
     ) {
         ensure!(
-            PathBuf::from("/Applications/Google Chrome.app").is_dir(),
+            if cfg!(target_os = "macos") {
+                PathBuf::from("/Applications/Google Chrome.app").is_dir()
+            } else {
+                Path::new("/opt/google/chrome/chrome").is_file()
+            },
             l::install_chrome()
         );
     }

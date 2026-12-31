@@ -21,7 +21,7 @@ function npm(...specs) {
 try {
   stage('download_package');
   if (pkg === 'obscura') {
-    const name='obscura-'+(process.arch==='arm64'?'aarch64':'x86_64')+'-macos.tar.gz';
+    const name='obscura-'+(process.arch==='arm64'?'aarch64':'x86_64')+'-'+(process.platform==='darwin'?'macos':'linux')+'.tar.gz';
     run('/usr/bin/curl',['-q','--proto','=https','--proto-redir','=https','-fsSL','--max-time','600','--retry','2',
       'https://github.com/h4ckf0r0day/obscura/releases/download/v'+version+'/'+name,'-o','dist.tar.gz']);
     stage('digest');
@@ -39,14 +39,14 @@ try {
     stage('camoufox_engine');
     const systemHome=env.HOME;
     env.HOME=path.join(dir,'home');
-    const cache='Library/Caches/camoufox';
+    const cache=process.platform==='darwin'?'Library/Caches/camoufox':'.cache/camoufox';
     const from=path.join(systemHome,cache), to=path.join(env.HOME,cache);
-    const bin='Camoufox.app/Contents/MacOS/camoufox';
+    const bin=process.platform==='darwin'?'Camoufox.app/Contents/MacOS/camoufox':'camoufox';
     fs.mkdirSync(to,{recursive:true});
     // Only copy the browser application and its metadata, never user profiles.
     // A different CLI version must provision its own compatible browser.
     const original=path.resolve(path.dirname(process.execPath),'../lib/node_modules/camoufox-cli/package.json');
-    if(fs.existsSync(original) && JSON.parse(fs.readFileSync(original)).version===version &&
+    if(process.platform==='darwin' && fs.existsSync(original) && JSON.parse(fs.readFileSync(original)).version===version &&
        fs.existsSync(path.join(from,bin)) && fs.existsSync(path.join(from,'version.json'))) {
       stage('clone_engine');
       if(!fs.existsSync(path.join(to,bin))) run('/bin/cp',['-cR',path.join(from,'Camoufox.app'),to]);

@@ -181,3 +181,10 @@ fn independent_thumbnails_do_not_change_selection() {
         }
     }
 }
+
+#[test]
+fn remote_transport_negotiates_server_version() {
+    let mut s = Service::new();
+    let (version, _) = s.call(Request::Hello);
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
+}

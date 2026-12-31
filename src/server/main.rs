@@ -18,8 +18,17 @@ fn emit(reply: Reply, bytes: &[u8]) {
         std::process::exit(1);
     }
 }
+static REMOTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn image(id: u64, data: Value, pixels: image::RgbaImage) -> Result<()> {
     ensure!(pixels.len() <= 96 * 1024 * 1024, l::no_image());
+    if REMOTE.load(std::sync::atomic::Ordering::Relaxed) {
+        let rgb = image::DynamicImage::ImageRgba8(pixels).into_rgb8();
+        let mut jpeg = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82).encode_image(&rgb)?;
+        ensure!(jpeg.len() <= 32 * 1024 * 1024, l::no_image());
+        emit(Reply::Jpeg(id, data, jpeg.len()), &jpeg);
+        return Ok(());
+    }
     emit(
         Reply::Image(id, data, pixels.width(), pixels.height()),
         &pixels,
@@ -50,6 +59,7 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
         _ => {}
     }
     let result = match req {
+        Hello => json!(env!("CARGO_PKG_VERSION")),
         Load => {
             let lib = Library::load()?;
             lib.language.activate();
@@ -223,7 +233,16 @@ fn serve() {
 }
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    if args == ["--stdio"] {
+    if args == ["--cli-json"] {
+        use std::io::Read;
+        let Ok(argv) = serde_json::from_reader::<_, Vec<String>>(io::stdin().take(65536)) else {
+            std::process::exit(2)
+        };
+        cli::run(&argv)
+    } else if args == ["--remote-stdio"] {
+        REMOTE.store(true, std::sync::atomic::Ordering::Relaxed);
+        serve()
+    } else if args == ["--stdio"] {
         serve()
     } else {
         cli::run(&args)
