@@ -1143,12 +1143,12 @@ impl Desk {
         }
         let info = &self.catalog.item(engine).local;
         let license_missing =
-            engine == Engine::CloakBrowser && info.ready() && !provider::licensed();
+            engine == Engine::CloakBrowser && info.ready() && !self.catalog.item(engine).licensed;
         browsers = browsers.child(spacer()).child(label(
             if license_missing {
                 l::activate_help().to_owned()
             } else if info.ready() {
-                l::origin_version(info.origin, &info.version)
+                l::origin_version(&info.origin, &info.version)
             } else {
                 l::download_help().to_owned()
             },
@@ -1416,7 +1416,7 @@ impl Desk {
                     )
                     .child(
                         title(
-                            line.source,
+                            line.source.clone(),
                             12.,
                             if line.source == "CLI" {
                                 c.accent

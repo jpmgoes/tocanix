@@ -8,7 +8,7 @@ use crate::{
 use Engine::*;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     env, fs,
     io::{BufRead, BufReader},
@@ -17,232 +17,8 @@ use std::{
 };
 use uuid::Uuid;
 
-pub const ALL: [Engine; 7] = [
-    Camoufox,
-    Chrome,
-    BrowserUse,
-    Crawl4AI,
-    Obscura,
-    CloakBrowser,
-    Skyvern,
-];
-
+pub use crate::shared::{ALL, Installed};
 impl Engine {
-    pub fn group(self) -> Self {
-        if self == Firefox { Chrome } else { self }
-    }
-    pub fn index(self) -> usize {
-        ALL.iter().position(|e| *e == self.group()).unwrap()
-    }
-    pub fn package(self) -> &'static str {
-        match self {
-            Camoufox => "camoufox-cli",
-            Chrome | Firefox => "playwright-core",
-            BrowserUse => "browser-use",
-            Crawl4AI => "crawl4ai",
-            Obscura => "obscura",
-            CloakBrowser => "cloakbrowser",
-            Skyvern => "skyvern",
-        }
-    }
-    pub fn provider(self) -> &'static str {
-        match self {
-            Camoufox => l::camoufox_cli(),
-            Chrome | Firefox => l::playwright(),
-            BrowserUse => l::browser_use(),
-            Crawl4AI => l::crawl(),
-            Obscura => l::obscura(),
-            CloakBrowser => l::cloak(),
-            Skyvern => l::skyvern(),
-        }
-    }
-    pub fn browser(self) -> &'static str {
-        match self {
-            Camoufox | Firefox => l::firefox(),
-            Chrome | BrowserUse | Skyvern => l::chrome(),
-            Crawl4AI | CloakBrowser => l::chromium(),
-            Obscura => l::obscura(),
-        }
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Camoufox => "Camoufox",
-            Chrome => "Chrome",
-            Firefox => "Firefox",
-            BrowserUse => "BrowserUse",
-            Crawl4AI => "Crawl4AI",
-            Obscura => "Obscura",
-            CloakBrowser => "CloakBrowser",
-            Skyvern => "Skyvern",
-        }
-    }
-    pub fn display(self) -> &'static str {
-        match self {
-            Camoufox => l::display_camoufox(),
-            Chrome => l::display_chrome(),
-            Firefox => l::display_firefox(),
-            BrowserUse => l::display_browser_use(),
-            Crawl4AI => l::display_crawl(),
-            CloakBrowser => l::display_cloak(),
-            Obscura => l::display_obscura(),
-            Skyvern => l::display_skyvern(),
-        }
-    }
-    pub fn proxy(self) -> bool {
-        !matches!(self, BrowserUse | Skyvern)
-    }
-    pub fn window(self) -> bool {
-        self != Obscura
-    }
-    pub fn tip(self) -> &'static str {
-        match self {
-            Camoufox => l::tip_camoufox(),
-            Chrome | Firefox => l::tip_playwright(),
-            BrowserUse => l::tip_browser_use(),
-            Crawl4AI => l::tip_crawl(),
-            Obscura => l::tip_obscura(),
-            CloakBrowser => l::tip_cloak(),
-            Skyvern => l::tip_skyvern(),
-        }
-    }
-    pub fn about(self) -> &'static str {
-        match self {
-            Camoufox => l::about_camoufox(),
-            Chrome | Firefox => l::about_playwright(),
-            BrowserUse => l::about_browser_use(),
-            Crawl4AI => l::about_crawl(),
-            Obscura => l::about_obscura(),
-            CloakBrowser => l::about_cloak(),
-            Skyvern => l::about_skyvern(),
-        }
-    }
-    pub fn example(self) -> &'static str {
-        match self {
-            Camoufox => l::example_camoufox(),
-            Chrome | Firefox => l::example_playwright(),
-            BrowserUse => l::example_browser_use(),
-            Crawl4AI => l::example_crawl(),
-            Obscura => l::example_obscura(),
-            CloakBrowser => l::example_cloak(),
-            Skyvern => l::example_skyvern(),
-        }
-    }
-    // Translations may change examples, never the permitted command-line options.
-    pub fn flag_value<'a>(self, input: &'a str, name: &str) -> Option<&'a str> {
-        let mut parts = input.split_whitespace().peekable();
-        while let Some(part) = parts.next() {
-            if let Some((key, value)) = part.split_once('=') {
-                if key == name {
-                    return Some(value);
-                }
-            } else if part == name {
-                return Some(if name == "--quiet" {
-                    ""
-                } else {
-                    parts.next().filter(|v| !v.starts_with("--")).unwrap_or("")
-                });
-            }
-        }
-        None
-    }
-    pub fn toggle_flag(self, input: &str, name: &str) -> String {
-        if !self.allowed_flags().contains(&name) {
-            return input.to_owned();
-        }
-        if self.flag_value(input, name).is_none() {
-            let value = self.flag_value(self.example(), name).unwrap_or("");
-            return format!("{} {name} {value}", input.trim()).trim().to_owned();
-        }
-        let mut parts = input.split_whitespace().peekable();
-        let mut result = vec![];
-        while let Some(part) = parts.next() {
-            if part == name {
-                if name != "--quiet" && parts.peek().is_some_and(|w| !w.starts_with("--")) {
-                    parts.next();
-                }
-            } else if part.split_once('=').is_none_or(|(k, _)| k != name) {
-                result.push(part);
-            }
-        }
-        result.join(" ")
-    }
-    pub fn allowed_flags(self) -> &'static [&'static str] {
-        match self {
-            Camoufox => &["--timeout", "--locale"],
-            Chrome | Firefox => &["--slow-mo", "--locale", "--color-scheme"],
-            BrowserUse => &["--viewport", "--slow-mo"],
-            Crawl4AI => &["--viewport", "--accept-downloads"],
-            Obscura => &["--max-connections", "--quiet"],
-            CloakBrowser => &["--locale", "--slow-mo"],
-            Skyvern => &["--profile-directory", "--slow-mo"],
-        }
-    }
-    pub fn reference(self) -> &'static str {
-        match self {
-            Camoufox => l::flags_camoufox(),
-            Chrome | Firefox => l::flags_playwright(),
-            BrowserUse => l::flags_browser_use(),
-            Crawl4AI => l::flags_crawl(),
-            Obscura => l::flags_obscura(),
-            CloakBrowser => l::flags_cloak(),
-            Skyvern => l::flags_skyvern(),
-        }
-    }
-    pub fn settings(self, flags: &str) -> Result<Value> {
-        ensure!(flags.len() <= 240, l::flags_length());
-        let mut args = flags.split_whitespace();
-        let mut values = json!({});
-        while let Some(token) = args.next() {
-            let (k, inline) = token
-                .split_once('=')
-                .map_or((token, None), |(a, b)| (a, Some(b)));
-            ensure!(
-                self.allowed_flags().contains(&k) && k.starts_with("--"),
-                l::flag_invalid(self.provider())
-            );
-            let key = &k[2..];
-            ensure!(values.get(key).is_none(), l::repeated_flag());
-            if k == "--quiet" {
-                ensure!(inline.is_none(), l::quiet_value());
-                values[key] = json!(true);
-                continue;
-            }
-            let val = inline.or_else(|| args.next()).context(l::missing_value())?;
-            let num = |s: &str, lo, hi| -> Result<u32> {
-                s.parse::<u32>()
-                    .ok()
-                    .filter(|n| (lo..=hi).contains(n))
-                    .context(l::range())
-            };
-            values[key] = match key {
-                "timeout" => json!(num(val, 60, 86400)?),
-                "max-connections" => json!(num(val, 1, 64)?),
-                "slow-mo" => json!(num(val, 0, 1000)?),
-                "locale"
-                    if val.len() <= 24
-                        && val.split('-').all(|s| {
-                            (2..=8).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphabetic())
-                        }) =>
-                {
-                    json!(val)
-                }
-                "profile-directory"
-                    if val.len() <= 32
-                        && val.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') =>
-                {
-                    json!(val)
-                }
-                "color-scheme" if matches!(val, "light" | "dark") => json!(val),
-                "accept-downloads" if matches!(val, "true" | "false") => json!(val == "true"),
-                "viewport" => {
-                    let (a, b) = val.split_once('x').context(l::dimensions())?;
-                    json!({"width":num(a,480,2560)?,"height":num(b,320,1600)?})
-                }
-                _ => bail!(l::invalid_value(k)),
-            };
-        }
-        Ok(values)
-    }
     pub fn folder(self) -> PathBuf {
         root().join("providers").join(self.package())
     }
@@ -274,17 +50,6 @@ struct Selection {
     slot: Option<Uuid>,
     version: String,
 }
-#[derive(Clone, Default, Debug)]
-pub struct Installed {
-    pub version: String,
-    pub origin: &'static str,
-    pub dir: Option<PathBuf>,
-}
-impl Installed {
-    pub fn ready(&self) -> bool {
-        !self.version.is_empty()
-    }
-}
 fn fallback(e: Engine) -> Option<Installed> {
     let (file, origin) = match e {
         Camoufox => (
@@ -306,7 +71,7 @@ fn fallback(e: Engine) -> Option<Installed> {
     let pkg: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
     Some(Installed {
         version: pkg["version"].as_str()?.to_string(),
-        origin,
+        origin: origin.into(),
         dir: None,
     })
 }
@@ -336,7 +101,7 @@ pub fn installed(e: Engine) -> Installed {
     }
     Installed {
         version: s.version,
-        origin: l::managed(),
+        origin: l::managed().into(),
         dir: Some(dir),
     }
 }

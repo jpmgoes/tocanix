@@ -2,6 +2,8 @@ use super::*;
 use provider::{ALL, Installed};
 
 pub struct Item {
+    pub licensed: bool,
+    pub restore: bool,
     pub local: Installed,
     pub latest: Option<String>,
     pub options: InputBox,
@@ -16,13 +18,16 @@ pub struct Catalog {
     pub confirm: bool,
     pub changed: Instant,
 }
-#[derive(Clone, Copy)]
-pub enum Job {
-    Get,
-    Remove,
-    Restore,
+use camoufox_app::shared::protocol::Package;
+impl Item {
+    pub fn refresh(&mut self, e: Engine) {
+        if let Ok(pkg) = ipc::call::<Package>(Request::Package(e)) {
+            self.local = pkg.installed;
+            self.licensed = pkg.licensed;
+            self.restore = pkg.restore;
+        }
+    }
 }
-
 impl Catalog {
     pub fn new(w: &mut Window, cx: &mut Cx) -> Self {
         Self {
@@ -32,13 +37,18 @@ impl Catalog {
             changed: Instant::now(),
             items: ALL
                 .into_iter()
-                .map(|e| Item {
-                    local: provider::installed(e),
-                    latest: None,
-                    checking: false,
-                    job: None,
-                    error: None,
-                    options: field(&e.defaults(), l::defaults_hint(), w, cx),
+                .map(|e| {
+                    let pkg = ipc::call::<Package>(Request::Package(e)).unwrap_or_default();
+                    Item {
+                        local: pkg.installed,
+                        licensed: pkg.licensed,
+                        restore: pkg.restore,
+                        latest: None,
+                        checking: false,
+                        job: None,
+                        error: None,
+                        options: field(&pkg.defaults, l::defaults_hint(), w, cx),
+                    }
                 })
                 .collect(),
         }
@@ -58,7 +68,7 @@ impl Catalog {
             item.checking = true;
             let tx = tx.clone();
             thread::spawn(move || {
-                let v = provider::latest(e).ok().map(|x| x.0);
+                let v = ipc::call::<String>(Request::Latest(e)).ok();
                 let _ = tx.send(Event::Version(e, v));
             });
         }
@@ -106,12 +116,9 @@ impl Desk {
         item.error = None;
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let result = match job {
-                Job::Restore => provider::restore(e),
-                _ => provider::change(e, matches!(job, Job::Remove), |step| {
-                    let _ = tx.send(Event::Progress(e, step));
-                }),
-            };
+            let result = ipc::manage(e, job, |step| {
+                let _ = tx.send(Event::Progress(e, step));
+            });
             let _ = tx.send(Event::Package(e, result.map_err(|err| err.to_string())));
         });
     }

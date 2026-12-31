@@ -1,0 +1,229 @@
+//! Local service, also the standalone CLI. Only --stdio starts the IPC loop.
+mod cli;
+use anyhow::{Context, Result, ensure};
+use camoufox_app::{
+    activity, locale as l, provider,
+    session::{self, Library, Profile},
+    shared::protocol::{self, Job, Reply, Request},
+};
+use serde_json::{Value, json};
+use std::{
+    io,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+};
+
+fn emit(reply: Reply, bytes: &[u8]) {
+    if protocol::write(&mut io::stdout().lock(), &reply, bytes).is_err() {
+        std::process::exit(1);
+    }
+}
+fn image(id: u64, data: Value, pixels: image::RgbaImage) -> Result<()> {
+    ensure!(pixels.len() <= 96 * 1024 * 1024, l::no_image());
+    emit(
+        Reply::Image(id, data, pixels.width(), pixels.height()),
+        &pixels,
+    );
+    Ok(())
+}
+fn profile_ok(p: &Profile) -> Result<()> {
+    ensure!(
+        !p.id.is_empty()
+            && !p.id.contains(['/', '\0'])
+            && (p.engine == session::Engine::Camoufox || !p.external),
+        l::id_invalid()
+    );
+    if !p.external {
+        p.validate()?;
+    }
+    Ok(())
+}
+fn dispatch(id: u64, req: Request) -> Result<()> {
+    use Request::*;
+    match &req {
+        Command(p, ..)
+        | Pointer(p, ..)
+        | Frame(p, ..)
+        | Tabs(p, ..)
+        | Thumbnail(p, ..)
+        | Stop(p) => profile_ok(p)?,
+        _ => {}
+    }
+    let result = match req {
+        Load => {
+            let lib = Library::load()?;
+            lib.language.activate();
+            json!(lib)
+        }
+        Scan => {
+            let lib = Library::read()?;
+            let others = lib
+                .profiles
+                .iter()
+                .filter(|p| p.engine != session::Engine::Camoufox && p.live())
+                .map(Profile::key)
+                .collect::<Vec<_>>();
+            json!((lib.profiles, session::discover(), others))
+        }
+        Save(p, expected) => json!(Library::update(
+            |lib| lib.put(p, expected.as_ref().as_ref())
+        )?),
+        Layout(key, grid) => {
+            Library::update(|lib| {
+                lib.profiles
+                    .iter_mut()
+                    .find(|p| p.key() == key)
+                    .context(l::profile_changed())?
+                    .tab_grid = grid;
+                Ok(())
+            })?;
+            Value::Null
+        }
+        Mute(m) => {
+            Library::update(|lib| {
+                lib.muted = m;
+                Ok(())
+            })?;
+            Value::Null
+        }
+        Language(lang) => {
+            Library::update(|lib| {
+                lib.language = lang;
+                Ok(())
+            })?;
+            lang.activate();
+            Value::Null
+        }
+        Theme(t) => {
+            ensure!(t < 3, l::theme_invalid());
+            Library::update(|lib| {
+                lib.theme = t;
+                Ok(())
+            })?;
+            Value::Null
+        }
+        Package(e) => json!(protocol::Package {
+            installed: provider::installed(e),
+            defaults: e.defaults(),
+            licensed: provider::licensed(),
+            restore: provider::can_restore(e)
+        }),
+        Latest(e) => json!(provider::latest(e)?.0),
+        Manage(e, job) => {
+            match job {
+                Job::Restore => provider::restore(e)?,
+                _ => provider::change(e, matches!(job, Job::Remove), |step| {
+                    emit(Reply::Step(id, step), &[])
+                })?,
+            }
+            Value::Null
+        }
+        Defaults(e, flags) => {
+            e.save_defaults(&flags)?;
+            Value::Null
+        }
+        Start(p) => {
+            let lib = Library::read()?;
+            ensure!(lib.profiles.contains(&p), l::profile_changed());
+            session::start(&p)?;
+            Value::Null
+        }
+        Stop(p) => {
+            ensure!(!p.external, l::owned_terminal());
+            session::rpc(&p, "close", json!({"force":true}))?;
+            Value::Null
+        }
+        Check(proxy) => {
+            session::preflight(&proxy)?;
+            Value::Null
+        }
+        Command(p, action, params, mut selected) => {
+            ensure!(
+                matches!(
+                    action.as_str(),
+                    "new_tab"
+                        | "close_tab"
+                        | "switch"
+                        | "open"
+                        | "back"
+                        | "forward"
+                        | "reload"
+                        | "press"
+                        | "scroll"
+                        | "mouse_click"
+                        | "mouse_up"
+                        | "mouse_down"
+                ),
+                l::browser_error()
+            );
+            if action == "open" {
+                session::address(params["url"].as_str().context(l::address_invalid())?)?;
+            }
+            session::browser_command(&p, &action, params, &mut selected)?;
+            json!(selected)
+        }
+        Pointer(p, tab, x, y) => json!(session::pointer_move(&p, tab.as_deref(), x, y)?),
+        Frame(p, tab) => {
+            let frame = session::frame(&p, tab.as_deref())?;
+            return image(id, json!((frame.tabs, frame.index)), frame.pixels);
+        }
+        Tabs(p, tab) => json!(session::list_tabs(&p, tab.as_deref())?),
+        Thumbnail(p, tab) => return image(id, Value::Null, session::thumbnail(&p, &tab)?),
+    };
+    emit(Reply::Data(id, result), &[]);
+    Ok(())
+}
+fn serve() {
+    let logs = activity::listen();
+    thread::spawn(move || {
+        for mut row in logs {
+            row.id |= 1 << 63;
+            emit(Reply::Log(row), &[]);
+        }
+    });
+    // Keep package operations and image capture off the control path.
+    fn pool(size: usize) -> mpsc::SyncSender<(u64, Request)> {
+        let (tx, rx) = mpsc::sync_channel(64);
+        let rx = Arc::new(Mutex::new(rx));
+        for _ in 0..size {
+            let rx = rx.clone();
+            thread::spawn(move || {
+                loop {
+                    let Ok((id, req)) = rx.lock().unwrap().recv() else {
+                        break;
+                    };
+                    if let Err(err) = dispatch(id, req) {
+                        emit(Reply::Failure(id, err.to_string()), &[]);
+                    }
+                }
+            });
+        }
+        tx
+    }
+    let normal = pool(4);
+    let slow = pool(8);
+    let previews = pool(5);
+    let mut input = io::stdin().lock();
+    while let Ok((id, req)) = protocol::read::<(u64, Request)>(&mut input) {
+        let queue = match req {
+            Request::Manage(..)
+            | Request::Latest(..)
+            | Request::Start(_)
+            | Request::Check(_)
+            | Request::Command(..) => &slow,
+            Request::Frame(..) | Request::Thumbnail(..) | Request::Tabs(..) => &previews,
+            _ => &normal,
+        };
+        if queue.try_send((id, req)).is_err() {
+            emit(Reply::Failure(id, l::timed_out().into()), &[]);
+        }
+    }
+}
+fn main() {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args == ["--stdio"] {
+        serve()
+    } else {
+        cli::run(&args)
+    }
+}

@@ -63,7 +63,7 @@ impl Palette {
         }
     }
 }
-pub use camoufox_app::session::TONES;
+pub use camoufox_app::shared::TONES;
 fn put(im: &mut RgbaImage, x: i32, y: i32, c: u32) {
     if x >= 0 && y >= 0 && (x as u32) < im.width() && (y as u32) < im.height() {
         im.put_pixel(
@@ -230,13 +230,13 @@ impl Art {
     pub fn new() -> Self {
         Self {
             providers: [
-                include_bytes!("../assets/providers/camoufox.png").as_slice(),
-                include_bytes!("../assets/providers/playwright.png"),
-                include_bytes!("../assets/providers/browser-use.png"),
-                include_bytes!("../assets/providers/crawl4ai.png"),
-                include_bytes!("../assets/providers/obscura.png"),
-                include_bytes!("../assets/providers/cloakbrowser.png"),
-                include_bytes!("../assets/providers/skyvern.png"),
+                include_bytes!("../../assets/providers/camoufox.png").as_slice(),
+                include_bytes!("../../assets/providers/playwright.png"),
+                include_bytes!("../../assets/providers/browser-use.png"),
+                include_bytes!("../../assets/providers/crawl4ai.png"),
+                include_bytes!("../../assets/providers/obscura.png"),
+                include_bytes!("../../assets/providers/cloakbrowser.png"),
+                include_bytes!("../../assets/providers/skyvern.png"),
             ]
             .map(|data| {
                 texture(

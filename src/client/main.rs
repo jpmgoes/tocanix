@@ -1,10 +1,11 @@
 use camoufox_app::locale as l;
 mod catalog;
-mod cli;
+mod ipc;
+use camoufox_app::shared::protocol::{Job, Request};
 mod console;
 mod picker;
-use camoufox_app::provider;
-use catalog::{Catalog, Job};
+use camoufox_app::shared as provider;
+use catalog::Catalog;
 mod sound;
 use camoufox_app::activity;
 use console::Console;
@@ -12,7 +13,7 @@ use sound::{Cue, Sounds};
 mod art;
 mod views;
 use art::{Art, Palette, Texture, texture};
-use camoufox_app::session::{self, Engine, Library, Mode, Profile};
+use camoufox_app::shared::{self as session, Engine, Library, Mode, Profile};
 use gpui::{prelude::*, *};
 use gpui_component::{
     Root, Theme, ThemeMode,
@@ -146,7 +147,7 @@ fn ease(at: Instant) -> f32 {
 }
 impl Desk {
     fn new(w: &mut Window, cx: &mut Cx) -> Self {
-        let result = Library::load();
+        let result = ipc::connect();
         let read_only = result.is_err();
         let notice = result
             .as_ref()
@@ -176,18 +177,16 @@ impl Desk {
                             let tx = s.tx.clone();
                             let profiles = s.lib.profiles.clone();
                             thread::spawn(move || {
-                                let cli = session::discover();
-                                let other = profiles
-                                    .iter()
-                                    .filter(|p| p.engine != Engine::Camoufox && p.live())
-                                    .map(Profile::key)
-                                    .collect();
-                                if let Ok(latest) = Library::read()
-                                    && profiles != latest.profiles
+                                if let Ok((latest, cli, other)) =
+                                    ipc::call::<(Vec<Profile>, Vec<Profile>, Vec<String>)>(
+                                        Request::Scan,
+                                    )
                                 {
-                                    let _ = tx.send(Event::Profiles(profiles, latest.profiles));
+                                    if profiles != latest {
+                                        let _ = tx.send(Event::Profiles(profiles, latest));
+                                    }
+                                    let _ = tx.send(Event::Scan(cli, other));
                                 }
-                                let _ = tx.send(Event::Scan(cli, other));
                             });
                         }
                         if s.logs.update() {
@@ -254,13 +253,7 @@ impl Desk {
         } else {
             self.play(Cue::Switch);
         }
-        if self.read_only
-            || Library::update(|lib| {
-                lib.muted = self.lib.muted;
-                Ok(())
-            })
-            .is_err()
-        {
+        if self.read_only || ipc::apply(Request::Mute(self.lib.muted)).is_err() {
             self.notify_with(Cue::Warning, l::mute_failed());
         }
     }
@@ -296,17 +289,11 @@ impl Desk {
         }
         for engine in provider::ALL {
             let item = &mut self.catalog.items[engine.index()];
-            item.local = provider::installed(engine);
+            item.refresh(engine);
             hint(&item.options, l::defaults_hint());
         }
         self.notice = None;
-        if self.read_only
-            || Library::update(|lib| {
-                lib.language = self.lib.language;
-                Ok(())
-            })
-            .is_err()
-        {
+        if self.read_only || ipc::apply(Request::Language(self.lib.language)).is_err() {
             self.warn(l::language_failed());
         }
         cx.notify();
@@ -317,26 +304,24 @@ impl Desk {
                 let item = &mut self.catalog.items[e.index()];
                 item.checking = false;
                 item.latest = v;
-                item.local = provider::installed(e);
+                item.refresh(e);
             }
             Event::Progress(e, step) => self.catalog.items[e.index()].job = Some(step),
             Event::Package(e, result) => {
                 let item = &mut self.catalog.items[e.index()];
                 item.job = None;
-                item.local = provider::installed(e);
+                item.refresh(e);
                 if let Err(msg) = result {
                     item.error = Some(msg.clone());
                     self.warn(msg);
                 } else {
-                    let msg =
-                        if e == Engine::CloakBrowser && item.local.ready() && !provider::licensed()
-                        {
-                            l::sdk_installed().into()
-                        } else if item.local.ready() {
-                            l::package_available(e.provider(), &item.local.version)
-                        } else {
-                            l::package_removed(e.provider())
-                        };
+                    let msg = if e == Engine::CloakBrowser && item.local.ready() && !item.licensed {
+                        l::sdk_installed().into()
+                    } else if item.local.ready() {
+                        l::package_available(e.provider(), &item.local.version)
+                    } else {
+                        l::package_removed(e.provider())
+                    };
                     self.notify_with(Cue::Confirm, msg);
                 }
             }
@@ -390,11 +375,9 @@ impl Desk {
                     }
                 }
                 self.active = found;
-                if self
-                    .viewer
-                    .as_ref()
-                    .is_some_and(|v| !self.active(&v.profile) && !v.profile.live())
-                {
+                if self.viewer.as_ref().is_some_and(|v| {
+                    !self.active(&v.profile) && !self.pending.contains(&v.profile.key())
+                }) {
                     self.home(w);
                     self.notify_with(Cue::Close, l::session_closed());
                 }
@@ -530,13 +513,7 @@ impl Desk {
         self.lib.theme = i;
         self.theme_at = Instant::now();
         theme(i, w, cx);
-        if !self.read_only
-            && Library::update(|lib| {
-                lib.theme = self.lib.theme;
-                Ok(())
-            })
-            .is_err()
-        {
+        if !self.read_only && ipc::apply(Request::Theme(self.lib.theme)).is_err() {
             self.warn(l::theme_failed());
         }
     }
@@ -601,7 +578,7 @@ impl Desk {
         if p.proxy_pending && run {
             return self.warn(l::connection_needed());
         }
-        match Library::update(|lib| lib.put(p.clone(), ed.original.as_ref())) {
+        match ipc::call::<Library>(Request::Save(p.clone(), Box::new(ed.original.clone()))) {
             Ok(lib) => self.lib.profiles = lib.profiles,
             Err(err) => return self.warn(l::save_failed(err)),
         }
@@ -623,7 +600,7 @@ impl Desk {
         }
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let out = session::start(&p).map_err(|e| e.to_string());
+            let out = ipc::apply(Request::Start(p.clone())).map_err(|e| e.to_string());
             let _ = tx.send(Event::Launch(p, out));
         });
     }
@@ -637,7 +614,7 @@ impl Desk {
         }
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let result = session::preflight(&path).map_err(|e| e.to_string());
+            let result = ipc::apply(Request::Check(path)).map_err(|e| e.to_string());
             let _ = tx.send(Event::Check("proxy".into(), result));
         });
     }
@@ -647,9 +624,7 @@ impl Desk {
         }
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let out = session::rpc(&p, "close", json!({"force":true}))
-                .map(|_| ())
-                .map_err(|e| e.to_string());
+            let out = ipc::apply(Request::Stop(p.clone())).map_err(|e| e.to_string());
             let _ = tx.send(Event::Closed(p.key(), out));
         });
     }
@@ -787,11 +762,10 @@ impl Desk {
                             pointer.lock().unwrap().take();
                         }
                         let result = if a == "reopen" {
-                            session::browser_command(&p, "new_tab", json!({}), &mut tab).and_then(
-                                |_| session::browser_command(&p, "open", params, &mut tab),
-                            )
+                            ipc::browser_command(&p, "new_tab", json!({}), &mut tab)
+                                .and_then(|_| ipc::browser_command(&p, "open", params, &mut tab))
                         } else {
-                            session::browser_command(&p, a, params, &mut tab)
+                            ipc::browser_command(&p, a, params, &mut tab)
                         };
                         if let Err(e) = result {
                             let _ = tx.send(Event::Notice(epoch, e.to_string()));
@@ -805,7 +779,8 @@ impl Desk {
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         let pending = pointer.lock().unwrap().take();
                         if let Some((x, y)) = pending
-                            && let Ok(name) = session::pointer_move(&p, tab.as_deref(), x, y)
+                            && let Ok(name) =
+                                ipc::call::<String>(Request::Pointer(p.clone(), tab.clone(), x, y))
                         {
                             recent = Instant::now();
                             let cursor = match name.as_str() {
@@ -827,7 +802,7 @@ impl Desk {
                         if Instant::now() < deadline {
                             continue;
                         }
-                        match session::frame(&p, tab.as_deref()) {
+                        match ipc::frame(&p, &tab) {
                             Ok(f) => {
                                 if initial || failed {
                                     activity::note(
@@ -896,7 +871,7 @@ fn main() {
     }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if !args.is_empty() && !args[0].starts_with("-psn_") {
-        cli::run(&args);
+        ipc::cli(&args);
         return;
     }
     Application::new()

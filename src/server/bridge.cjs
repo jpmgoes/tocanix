@@ -132,7 +132,13 @@ async function main() {
       case 'mouse_click': await page.mouse.click(p.x,p.y); break;
       case 'press': await page.keyboard.press(p.key); break;
       case 'scroll': await page.mouse.wheel(0,p.direction==='up'?-p.amount:p.amount); break;
-      case 'screenshot': return {base64:await capture(page)};
+      case 'screenshot': {
+        if (!p.preview) return {base64:await capture(page)};
+        const target=pages.find(q=>id(q)===p.tab);
+        if(!target) throw Error('tab_closed');
+        const shot=await target.screenshot({type:'jpeg',quality:62,scale:'css',timeout:2500});
+        return {base64:shot.toString('base64'),tab:id(target)};
+      }
       case 'close': return {closed:true};
       default: throw Error('unknown_action');
     }

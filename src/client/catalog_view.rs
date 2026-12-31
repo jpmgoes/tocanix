@@ -46,8 +46,7 @@ impl Desk {
         for engine in provider::ALL {
             let info = cat.item(engine);
             let current = e == engine;
-            let activation =
-                engine == Engine::CloakBrowser && info.local.ready() && !provider::licensed();
+            let activation = engine == Engine::CloakBrowser && info.local.ready() && !info.licensed;
             let upgrade = info.local.ready()
                 && info
                     .latest
@@ -58,7 +57,7 @@ impl Desk {
             } else if upgrade {
                 l::version_update(&info.local.version)
             } else if info.local.ready() {
-                l::version_origin(&info.local.version, info.local.origin)
+                l::version_origin(&info.local.version, &info.local.origin)
             } else if let Some(v) = &info.latest {
                 l::version_available(v)
             } else {
@@ -166,7 +165,7 @@ impl Desk {
                         button("pkg-remove", c, cx, |s, _, _| s.catalog.confirm = true)
                             .child(title(l::remove(), 13., c.red)),
                     );
-            } else if provider::can_restore(e) {
+            } else if item.restore {
                 actions = actions.child(
                     button("pkg-use", c, cx, move |s, _, _| s.manage(e, Job::Restore))
                         .child(title(l::use_original(), 13., c.accent)),
@@ -273,7 +272,7 @@ impl Desk {
             card = card.child(paragraph(msg.clone(), c).text_color(c.red));
         }
         if e == Engine::CloakBrowser && local.ready() {
-            if provider::licensed() {
+            if item.licensed {
                 card = card.child(label(l::license_detected(), 13., c.green));
             } else if let Some(dir) = &local.dir {
                 let login = format!(
@@ -343,7 +342,7 @@ impl Desk {
                     .child(
                         button("pkg-save", c, cx, move |s, _, cx| {
                             let val = text(&s.catalog.item(e).options, cx);
-                            match e.save_defaults(&val) {
+                            match ipc::apply(Request::Defaults(e, val)) {
                                 Ok(()) => s.notify_with(Cue::Confirm, l::defaults_saved()),
                                 Err(err) => s.warn(err.to_string()),
                             }

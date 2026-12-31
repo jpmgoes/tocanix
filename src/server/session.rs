@@ -2,7 +2,7 @@ use crate::activity::{self, Trace};
 use crate::locale as l;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde::{Deserialize, Serialize};
+
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -20,92 +20,8 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
-pub const TONES: [u32; 6] = [0xff9262, 0x8aaeff, 0xb294ff, 0x5bc6a5, 0xed85a2, 0xeabc59];
-
-pub fn parse_color(value: &str) -> Result<u32> {
-    let digits = value.strip_prefix('#').unwrap_or(value);
-    ensure!(
-        digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()),
-        l::color_hint()
-    );
-    Ok(u32::from_str_radix(digits, 16)?)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Engine {
-    Camoufox,
-    Chrome,
-    Firefox,
-    BrowserUse,
-    Crawl4AI,
-    Obscura,
-    CloakBrowser,
-    Skyvern,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Mode {
-    Window,
-    Inside,
-    Headless,
-}
-impl Mode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Window => l::window(),
-            Self::Inside => l::embedded(),
-            Self::Headless => l::headless(),
-        }
-    }
-}
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct Profile {
-    pub id: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub group: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub note: String,
-    pub engine: Engine,
-    pub mode: Mode,
-    pub url: String,
-    pub proxy: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub proxy_pending: bool,
-    pub color: usize,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_color: Option<String>,
-    #[serde(default)]
-    pub flags: String,
-    #[serde(skip)]
-    pub external: bool,
-}
+pub use crate::shared::{Engine, Library, Mode, Profile, TONES, Tab, address, parse_color};
 impl Profile {
-    pub fn new(name: &str, engine: Engine, mode: Mode, color: usize) -> Self {
-        Self {
-            id: format!("cf-{}", &Uuid::new_v4().simple().to_string()[..16]),
-            name: name.into(),
-            group: String::new(),
-            note: String::new(),
-            engine,
-            mode,
-            color,
-            custom_color: None,
-            proxy: String::new(),
-            proxy_pending: false,
-            url: "about:blank".into(),
-            flags: String::new(),
-            external: false,
-        }
-    }
-    pub fn tone(&self) -> u32 {
-        self.custom_color
-            .as_deref()
-            .and_then(|s| parse_color(s).ok())
-            .unwrap_or_else(|| TONES[self.color])
-    }
-    pub fn key(&self) -> String {
-        format!("{}:{}", self.engine.label(), self.id)
-    }
     fn socket(&self) -> PathBuf {
         if self.engine == Engine::Camoufox {
             PathBuf::from(format!("/tmp/camoufox-cli-{}.sock", self.id))
@@ -205,15 +121,6 @@ pub fn root() -> PathBuf {
                 .join("Library/Application Support/Camoufox App")
         })
 }
-#[derive(Serialize, Deserialize, Clone)]
-pub struct Library {
-    #[serde(default)]
-    pub language: l::Language,
-    #[serde(default)]
-    pub muted: bool,
-    pub profiles: Vec<Profile>,
-    pub theme: usize,
-}
 impl Library {
     // Lock a stable sibling: profiles.json is atomically replaced on every write.
     fn lock() -> Result<fs::File> {
@@ -269,6 +176,7 @@ impl Library {
     }
     pub fn put(&mut self, p: Profile, expected: Option<&Profile>) -> Result<()> {
         p.validate()?;
+        ensure!(!p.external, l::owned_terminal());
         ensure!(
             !self
                 .profiles
@@ -298,26 +206,6 @@ impl Library {
         fs::rename(tmp, root().join("profiles.json"))?;
         Ok(())
     }
-}
-pub fn address(input: &str) -> Result<String> {
-    let s = input.trim();
-    if s.is_empty() || s == "about:blank" {
-        return Ok("about:blank".into());
-    }
-    let s = if s.contains("://") {
-        s.to_owned()
-    } else {
-        format!("https://{s}")
-    };
-    let u = Url::parse(&s).context(l::address_invalid())?;
-    ensure!(
-        matches!(u.scheme(), "http" | "https")
-            && u.has_host()
-            && u.username().is_empty()
-            && u.password().is_none(),
-        l::address_format()
-    );
-    Ok(u.to_string())
 }
 fn proxy_url(s: &str) -> Result<()> {
     if s.is_empty() {
@@ -672,31 +560,7 @@ fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Resul
     }
     Ok(v["data"].clone())
 }
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Tab {
-    pub index: usize,
-    pub tab: Option<String>,
-    pub active: bool,
-    pub url: String,
-    #[serde(default)]
-    pub title: String,
-}
-impl Tab {
-    pub fn caption(&self) -> String {
-        if !self.title.trim().is_empty() {
-            return self.title.chars().take(100).collect();
-        }
-        Url::parse(&self.url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_string))
-            .unwrap_or_else(|| l::tab_new().to_owned())
-    }
-    pub fn target(&self) -> Value {
-        json!({"index":self.index,"tab":self.tab})
-    }
-}
-
-fn list_tabs(p: &Profile, selected: Option<&str>) -> Result<Vec<Tab>> {
+pub fn list_tabs(p: &Profile, selected: Option<&str>) -> Result<Vec<Tab>> {
     let mut data = request(p, "tabs", json!({}), selected)?;
     serde_json::from_value(data["tabs"].take()).context(l::no_tab())
 }
@@ -840,6 +704,23 @@ pub fn frame(p: &Profile, selected: Option<&str>) -> Result<Frame> {
         tab,
     })
 }
+// Address an existing tab directly. Never switch focus to take a preview.
+pub fn thumbnail(p: &Profile, tab: &str) -> Result<image::RgbaImage> {
+    let shot = request(
+        p,
+        "screenshot",
+        json!({"preview":true,"tab":tab}),
+        Some(tab),
+    )?;
+    if p.engine != Engine::Camoufox {
+        // Old adapters ignore the requested tab. Do not silently duplicate the active frame.
+        ensure!(shot["tab"].as_str() == Some(tab), l::unavailable_preview());
+    }
+    let raw = STANDARD.decode(shot["base64"].as_str().context(l::no_image())?)?;
+    let pixels = image::load_from_memory(&raw)?;
+    Ok(pixels.thumbnail(560, 350).into_rgba8())
+}
+
 pub fn interact(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Result<()> {
     if action == "open" {
         check_proxy(&p.proxy, Some(p))?;

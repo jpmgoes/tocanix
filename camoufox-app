@@ -5,4 +5,5 @@ app=Camoufox.app/Contents/MacOS/camoufox-app
 if [ -x "$app" ]; then
   exec "$app" "$@"
 fi
-exec cargo run --quiet --locked -- "$@"
+cargo build --quiet --locked --bins
+exec target/debug/camoufox-app "$@"

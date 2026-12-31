@@ -4,7 +4,11 @@ cd "$(dirname "$0")"
 cargo build --locked
 app="Camoufox.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/node_modules" target/Camoufox.iconset
-cp target/debug/camoufox-app "$app/MacOS/camoufox-app"
+for bin in camoufox-server camoufox-app; do
+    cp "target/debug/$bin" "$app/MacOS/$bin.new"
+    mv -f "$app/MacOS/$bin.new" "$app/MacOS/$bin"
+done
+codesign --force --sign - "$app/MacOS/camoufox-server"
 node -e 'for(const p of Object.keys(require("./package-lock.json").packages)) if(p.startsWith("node_modules/")) console.log(p)' |
 while read -r module; do
     mkdir -p "$app/Resources/$module"
@@ -26,8 +30,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>camoufox-app</string>
 <key>CFBundleIconFile</key><string>Camoufox</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.7.0</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>0.8.0</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

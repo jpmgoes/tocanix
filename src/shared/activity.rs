@@ -1,7 +1,7 @@
 use crate::locale as l;
 // Only structured descriptions cross this boundary. Browser payloads, stderr,
 // user input, credentials, screenshots and addresses stay out of the console.
-use crate::session::{Engine, Profile};
+use crate::shared::{Engine, Profile};
 use std::{
     process::Command,
     sync::{
@@ -15,18 +15,18 @@ use std::{
 static SINK: OnceLock<SyncSender<Entry>> = OnceLock::new();
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Deserialize, serde::Serialize, Clone, Debug, PartialEq)]
 pub enum Status {
     Info,
     Running,
     Ok(u128),
     Error(u128),
 }
-#[derive(Clone, Debug)]
+#[derive(serde::Deserialize, serde::Serialize, Clone, Debug)]
 pub struct Entry {
     pub id: u64,
     pub time: String,
-    pub source: &'static str,
+    pub source: String,
     pub session: String,
     pub message: String,
     pub status: Status,
@@ -55,7 +55,7 @@ impl Entry {
             Status::Error(ms) => l::failure(ms),
         }
     }
-    fn publish(&self) {
+    pub fn publish(&self) {
         if let Some(sender) = SINK.get() {
             let _ = sender.try_send(self.clone());
         }
@@ -77,7 +77,7 @@ fn entry(p: Option<&Profile>, source: &'static str, description: String, status:
     Entry {
         id: SEQ.fetch_add(1, Ordering::Relaxed),
         time: chrono::Local::now().format("%H:%M:%S").to_string(),
-        source,
+        source: source.into(),
         session,
         message: description,
         status,
