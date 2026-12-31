@@ -191,17 +191,7 @@ pub fn scan(previous: Option<protocol::Revision>) -> Result<protocol::Snapshot> 
     })
 }
 
-pub fn root() -> PathBuf {
-    env::var_os("CAMOUFOX_APP_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env::var_os("HOME").unwrap()).join(if cfg!(target_os = "macos") {
-                "Library/Application Support/Camoufox App"
-            } else {
-                ".local/share/camoufox-app"
-            })
-        })
-}
+pub use crate::shared::data_root as root;
 impl Library {
     // Lock a stable sibling: profiles.json is atomically replaced on every write.
     fn lock() -> Result<fs::File> {

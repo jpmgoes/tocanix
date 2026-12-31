@@ -18,7 +18,7 @@ pub struct Catalog {
     pub confirm: bool,
     pub changed: Instant,
 }
-use camoufox_app::shared::protocol::Package;
+use tocanix::shared::protocol::Package;
 impl Item {
     pub fn refresh(&mut self, e: Engine) {
         if let Ok(pkg) = ipc::call::<Package>(Request::Package(e)) {

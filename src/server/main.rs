@@ -2,16 +2,16 @@
 mod agents;
 mod cli;
 use anyhow::{Context, Result, ensure};
-use camoufox_app::{
-    activity, locale as l, provider,
-    session::{self, Library, Profile},
-    shared::protocol::{self, Job, Reply, Request},
-};
 use serde_json::{Value, json};
 use std::{
     io,
     sync::{Arc, Mutex, mpsc},
     thread,
+};
+use tocanix::{
+    activity, locale as l, provider,
+    session::{self, Library, Profile},
+    shared::protocol::{self, Job, Reply, Request},
 };
 
 fn emit(reply: Reply, bytes: &[u8]) {

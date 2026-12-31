@@ -1,17 +1,17 @@
 [package]
-name = "camoufox-app"
+name = "tocanix"
 version = "0.11.0"
 edition = "2024"
 
-default-run = "camoufox-app"
+default-run = "tocanix"
 
 [[bin]]
-name = "camoufox-app"
+name = "tocanix"
 path = "src/client/main.rs"
 required-features = ["desktop"]
 
 [[bin]]
-name = "camoufox-server"
+name = "tocanix-server"
 path = "src/server/main.rs"
 required-features = ["server"]
 
@@ -41,7 +41,7 @@ uuid = {version="1",features=["v4","serde"]}
 debug = 0
 
 # Optimize the frame path without a long optimized rebuild of the desktop stack.
-[profile.dev.package.camoufox-app]
+[profile.dev.package.tocanix]
 opt-level = 2
 [profile.dev.package.image]
 opt-level = 2

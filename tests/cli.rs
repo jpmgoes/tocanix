@@ -1,18 +1,18 @@
-use camoufox_app::session::{Library, TONES};
 use serde_json::Value;
 use std::{
     fs,
     path::PathBuf,
     process::{Command, Output, Stdio},
 };
+use tocanix::session::{Library, TONES};
 struct Sandbox(PathBuf);
 impl Sandbox {
     fn new() -> Self {
         Self(std::env::temp_dir().join(format!("cf-{}", uuid::Uuid::new_v4())))
     }
     fn command(&self) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_camoufox-app"));
-        cmd.env("CAMOUFOX_APP_HOME", &self.0).arg("profile");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tocanix"));
+        cmd.env("TOCANIX_HOME", &self.0).arg("profile");
         cmd
     }
     fn library(&self) -> Library {
@@ -141,7 +141,7 @@ fn pending_profile_never_opens_directly() {
     let p = env.library().profiles.pop().unwrap();
     assert_eq!(p.group, "Lab");
     assert_eq!(p.note, "Test");
-    assert!(camoufox_app::session::start(&p).is_err());
+    assert!(tocanix::session::start(&p).is_err());
     assert!(!p.live());
 }
 
@@ -178,4 +178,45 @@ fn tags_are_editable_deduplicated_and_preserve_notes() {
     p.set_tags(vec!["Crash".into()]).unwrap();
     assert_eq!(p.labels(), ["Crash"]);
     assert!(p.set_tags(vec!["z".repeat(49)]).is_err());
+}
+
+#[test]
+fn previous_library_remains_readable_and_new_override_wins() {
+    let home = Sandbox::new();
+    let old = home.0.join(if cfg!(target_os = "macos") {
+        "Library/Application Support/Camoufox App"
+    } else {
+        ".local/share/camoufox-app"
+    });
+    let mut create = home.command();
+    create
+        .env_remove("TOCANIX_HOME")
+        .env("CAMOUFOX_APP_HOME", &old);
+    success(
+        create
+            .args(["create", "--name", "Upgrade QA"])
+            .output()
+            .unwrap(),
+    );
+    let original = fs::read(old.join("profiles.json")).unwrap();
+    let mut list = home.command();
+    list.env_remove("TOCANIX_HOME")
+        .env_remove("CAMOUFOX_APP_HOME")
+        .env("HOME", &home.0)
+        .arg("list");
+    assert!(
+        success(list.output().unwrap())
+            .to_string()
+            .contains("Upgrade QA")
+    );
+    let fresh = home.0.join("fresh");
+    list.env("TOCANIX_HOME", &fresh)
+        .env("CAMOUFOX_APP_HOME", &old);
+    assert!(
+        !success(list.output().unwrap())
+            .to_string()
+            .contains("Upgrade QA")
+    );
+    assert!(fresh.join("profiles.json").exists());
+    assert_eq!(original, fs::read(old.join("profiles.json")).unwrap());
 }

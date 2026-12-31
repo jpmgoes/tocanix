@@ -1,9 +1,3 @@
 #!/bin/sh
-set -eu
-cd "$(dirname "$0")"
-app=Camoufox.app/Contents/MacOS/camoufox-app
-if [ -x "$app" ]; then
-  exec "$app" "$@"
-fi
-cargo build --quiet --locked --bins
-exec target/debug/camoufox-app "$@"
+# Compatibility for automation launched from an older checkout.
+exec "$(dirname "$0")/tocanix" "$@"

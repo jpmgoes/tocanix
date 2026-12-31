@@ -38,6 +38,34 @@ use url::Url;
 use uuid::Uuid;
 pub const TONES: [u32; 6] = [0xff9262, 0x8aaeff, 0xb294ff, 0x5bc6a5, 0xed85a2, 0xeabc59];
 
+/// Keep the original storage in place on upgrades. Managed environments and
+/// browser data can contain absolute paths, so moving them would break sessions.
+pub fn data_root() -> PathBuf {
+    use std::env;
+    env::var_os("TOCANIX_HOME")
+        .or_else(|| env::var_os("CAMOUFOX_APP_HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let home = PathBuf::from(env::var_os("HOME").expect("HOME"));
+            let (base, legacy) = if cfg!(target_os = "macos") {
+                (
+                    home.join("Library/Application Support/Tocanix"),
+                    home.join("Library/Application Support/Camoufox App"),
+                )
+            } else {
+                (
+                    home.join(".local/share/tocanix"),
+                    home.join(".local/share/camoufox-app"),
+                )
+            };
+            if !base.exists() && legacy.is_dir() {
+                legacy
+            } else {
+                base
+            }
+        })
+}
+
 pub fn parse_color(value: &str) -> Result<u32> {
     let digits = value.strip_prefix('#').unwrap_or(value);
     ensure!(

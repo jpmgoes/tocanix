@@ -63,7 +63,7 @@ impl Palette {
         }
     }
 }
-pub use camoufox_app::shared::TONES;
+pub use tocanix::shared::TONES;
 fn put(im: &mut RgbaImage, x: i32, y: i32, c: u32) {
     if x >= 0 && y >= 0 && (x as u32) < im.width() && (y as u32) < im.height() {
         im.put_pixel(

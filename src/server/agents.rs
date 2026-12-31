@@ -1,13 +1,13 @@
 //! Agent events are best-effort datagrams to attached dashboards. No cursor
 //! history, keys, addresses, or page data are written to the event channel.
 use anyhow::{Context, Result, bail, ensure};
-use camoufox_app::{
+use serde_json::{Value, json};
+use std::{fs, os::unix::net::UnixDatagram, path::PathBuf, thread, time::Duration};
+use tocanix::{
     locale as l,
     session::{self, Engine, Library, Profile},
     shared::{AgentEvent, protocol::Reply},
 };
-use serde_json::{Value, json};
-use std::{fs, os::unix::net::UnixDatagram, path::PathBuf, thread, time::Duration};
 
 pub struct Listener(PathBuf);
 impl Drop for Listener {

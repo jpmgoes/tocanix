@@ -17,7 +17,7 @@ import asyncssh
 async def main():
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
         root = Path(d)
-        env = {**os.environ, "CAMOUFOX_APP_HOME": d}
+        env = {**os.environ, "TOCANIX_HOME": d}
         host = asyncssh.generate_private_key("ssh-ed25519")
         client = asyncssh.generate_private_key("ssh-ed25519")
         client.write_private_key(root / "identity")
@@ -26,13 +26,13 @@ async def main():
 
         async def handle(proc):
             if proc.command not in [
-                "camoufox-server --remote-stdio",
-                "camoufox-server --cli-json",
+                "tocanix-server --remote-stdio",
+                "tocanix-server --cli-json",
             ]:
                 proc.exit(1)
                 return
             child = await asyncio.create_subprocess_exec(
-                "target/debug/camoufox-server",
+                "target/debug/tocanix-server",
                 proc.command.split()[1],
                 env=env,
                 stdin=sp.PIPE,
@@ -84,7 +84,7 @@ async def main():
                 "-oServerAliveCountMax=2",
                 "--",
                 "lab",
-                "camoufox-server",
+                "tocanix-server",
                 mode,
                 stdin=sp.PIPE,
                 stdout=sp.PIPE,

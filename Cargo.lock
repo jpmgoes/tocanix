@@ -770,27 +770,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "camoufox-app"
-version = "0.11.0"
-dependencies = [
- "anyhow",
- "base64",
- "chrono",
- "gpui",
- "gpui-component",
- "gpui-component-assets",
- "image",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "serde",
- "serde_json",
- "url",
- "uuid",
-]
-
-[[package]]
 name = "cbc"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6012,6 +5991,27 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "tocanix"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "chrono",
+ "gpui",
+ "gpui-component",
+ "gpui-component-assets",
+ "image",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "tokio"

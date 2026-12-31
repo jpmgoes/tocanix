@@ -13,19 +13,13 @@ impl Default for Endpoint {
         Self {
             remote: false,
             host: String::new(),
-            path: "camoufox-server".into(),
+            path: "tocanix-server".into(),
         }
     }
 }
 impl Endpoint {
     fn file() -> PathBuf {
-        std::env::var_os("CAMOUFOX_APP_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(std::env::var_os("HOME").unwrap())
-                    .join("Library/Application Support/Camoufox App")
-            })
-            .join("desktop-server.json")
+        session::data_root().join("desktop-server.json")
     }
     pub fn read() -> Result<Self> {
         let path = Self::file();
@@ -49,7 +43,7 @@ impl Endpoint {
         Ok(())
     }
     pub fn ssh(&self, mode: &str) -> Result<Command> {
-        // Only one literal executable and a fixed mode reach the remote shell.
+        // Only the current or legacy server executable and a fixed mode reach the remote shell.
         ensure!(
             self.remote
                 && self.host.len() <= 255
@@ -59,8 +53,11 @@ impl Endpoint {
                     && part
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)))
-                && (self.path == "camoufox-server"
-                    || (self.path.starts_with('/') && self.path.ends_with("/camoufox-server")))
+                && ["tocanix-server", "camoufox-server"].iter().any(|name| {
+                    self.path == *name
+                        || (self.path.starts_with('/')
+                            && self.path.rsplit('/').next() == Some(*name))
+                })
                 && self
                     .path
                     .bytes()
@@ -103,7 +100,7 @@ impl Servers {
             busy: false,
             remote: current.remote,
             host: field(&current.host, l::ssh_hint(), w, cx),
-            path: field(&current.path, "camoufox-server", w, cx),
+            path: field(&current.path, "tocanix-server", w, cx),
             current,
             status: None,
         }
@@ -208,9 +205,25 @@ mod tests {
         let base = Endpoint {
             remote: true,
             host: "qa@node-1".into(),
-            path: "/opt/app/camoufox-server".into(),
+            path: "/opt/app/tocanix-server".into(),
         };
         assert!(base.ssh("--remote-stdio").is_ok());
+        assert!(
+            Endpoint {
+                path: "/opt/app/camoufox-server".into(),
+                ..base.clone()
+            }
+            .ssh("--cli-json")
+            .is_ok()
+        );
+        assert!(
+            Endpoint {
+                path: "/opt/app/other-tocanix-server".into(),
+                ..base.clone()
+            }
+            .ssh("--cli-json")
+            .is_err()
+        );
         for host in ["-oProxyCommand=bad", "u@-a", "x\ny", "x;echo", "a b", "@"] {
             assert!(
                 Endpoint {
@@ -223,7 +236,7 @@ mod tests {
         }
         assert!(
             Endpoint {
-                path: "/bin/echo;bad/camoufox-server".into(),
+                path: "/bin/echo;bad/tocanix-server".into(),
                 ..base
             }
             .ssh("--remote-stdio")

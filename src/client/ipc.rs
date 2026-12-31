@@ -2,7 +2,6 @@
 //! so a slow browser never holds the UI or another profile's stream hostage.
 use super::*;
 use anyhow::{Context as _, Result, bail};
-use camoufox_app::shared::protocol::{self, Reply};
 use serde::de::DeserializeOwned;
 use std::{
     io::BufReader,
@@ -12,6 +11,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
+use tocanix::shared::protocol::{self, Reply};
 
 type Payload = (Value, Option<::image::RgbaImage>);
 enum Message {
@@ -60,7 +60,7 @@ fn executable() -> Command {
     Command::new(
         std::env::current_exe()
             .expect("app")
-            .with_file_name("camoufox-server"),
+            .with_file_name("tocanix-server"),
     )
 }
 pub fn cli(args: &[String]) {

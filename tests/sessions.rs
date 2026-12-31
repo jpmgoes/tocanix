@@ -1,6 +1,6 @@
-use camoufox_app::session::*;
 use serde_json::json;
 use std::{process::Command, thread, time::Duration};
+use tocanix::session::*;
 
 #[test]
 fn validation() {
@@ -44,7 +44,7 @@ impl Drop for Running {
 #[test]
 #[ignore]
 fn simultaneous() {
-    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(std::env::var_os("TOCANIX_HOME").is_some());
     let mut open = vec![];
     for engine in [Engine::Camoufox, Engine::Chrome, Engine::Firefox] {
         let p = Profile::new("Teste", engine, Mode::Inside, 0);
@@ -117,7 +117,7 @@ fn isolated_and_persistent() {
         io::{Read, Write},
         net::TcpListener,
     };
-    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(std::env::var_os("TOCANIX_HOME").is_some());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let (tx, rx) = std::sync::mpsc::channel();
@@ -185,10 +185,10 @@ fn socks5_validates_and_fails_closed() {
 #[test]
 #[ignore = "Requires an explicit disposable home and a SOCKS5 proxy"]
 fn socks5_browser() {
-    let Some(proxy) = std::env::var("CAMOUFOX_TEST_SOCKS").ok() else {
+    let Some(proxy) = std::env::var("TOCANIX_TEST_SOCKS").ok() else {
         return;
     };
-    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(std::env::var_os("TOCANIX_HOME").is_some());
     assert!(proxy.starts_with("socks5://"));
     preflight(&proxy).unwrap();
     let mut p = Profile::new("Test", Engine::Camoufox, Mode::Inside, 0);
@@ -203,7 +203,7 @@ fn socks5_browser() {
 #[test]
 #[ignore = "Uses a disposable Camoufox session"]
 fn popup_has_its_own_live_preview() {
-    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(std::env::var_os("TOCANIX_HOME").is_some());
     let p = Profile::new("Preview", Engine::Camoufox, Mode::Inside, 0);
     start(&p).unwrap();
     let _guard = Running(p.clone());

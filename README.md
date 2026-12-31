@@ -1,4 +1,4 @@
-# Camoufox App
+# Tocanix
 
 **Gerenciador de perfis de navegador para macOS, escrito em Rust com [GPUI](https://gpui.rs/).** Abra várias sessões ao mesmo tempo, alterne entre elas pelo teclado e acompanhe pelo app uma sessão iniciada no Terminal.
 
@@ -6,7 +6,9 @@ Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma
 
 [Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [Monitor](#monitor-de-perfis) · [CLI para agentes](#cli-para-agentes) · [Servidor](#servidor-local-ou-vps) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
 
-![Biblioteca de perfis do Camoufox App](Previa.png)
+![Biblioteca de perfis do Tocanix](Previa.png)
+
+Algumas capturas do navegador e do monitor mostram o nome anterior, Camoufox App. O provedor Camoufox CLI continua disponível no Tocanix.
 
 ## Instalação
 
@@ -20,7 +22,7 @@ Na raiz do projeto, instale a ponte do Playwright, baixe o Firefox e inicie o ap
 npm ci
 npm run firefox
 cargo build --locked --bins
-./target/debug/camoufox-app
+./target/debug/tocanix
 ```
 
 Essa sequência já permite usar o perfil **Laboratório**. Os outros provedores podem ser instalados conforme a necessidade.
@@ -49,7 +51,7 @@ Depois de executar `npm ci`, rode o script na raiz do projeto.
 ./bundle.sh
 ```
 
-O script cria `Camoufox.app` na pasta do projeto, inclui o Playwright Core e o adaptador SOCKS5, gera o ícone e verifica a assinatura local *ad hoc*. O pacote usa a compilação de desenvolvimento e depende do Node.js e dos navegadores instalados no Mac. O repositório contém o código para gerar o aplicativo.
+O script cria `Tocanix.app` na pasta do projeto, inclui o Playwright Core e o adaptador SOCKS5, gera o ícone e verifica a assinatura local *ad hoc*. O pacote usa a compilação de desenvolvimento e depende do Node.js e dos navegadores instalados no Mac. O repositório contém o código para gerar o aplicativo.
 
 ## Primeira sessão
 
@@ -102,10 +104,10 @@ Ao atualizar para 0.11.0, atualize também o servidor da VPS. A versão do proto
 O executável do projeto permite cadastrar perfis persistentes sem abrir o navegador. Execute na raiz do projeto, com o mesmo usuário do macOS que usa o aplicativo.
 
 ```sh
-./camoufox-app profile create --name "Pesquisa IA" --engine camoufox \
+./tocanix profile create --name "Pesquisa IA" --engine camoufox \
   --mode inside --layout grid --color '#7254FF' --tags "Pesquisa,QA"
-./camoufox-app profile list
-./camoufox-app --help
+./tocanix profile list
+./tocanix --help
 ```
 
 O novo perfil aparece em **Todos os perfis** no próximo ciclo de leitura, normalmente em até dois segundos. Uma busca ativa pode ocultá-lo. A saída é JSON e inclui um identificador estável. Em caso de erro, o processo retorna código 1 e escreve JSON em stderr. Nomes repetidos são recusados. Consulte a lista antes de repetir uma criação.
@@ -120,17 +122,17 @@ Para dirigir uma sessão, abra o perfil criado e copie o campo `id` de `profile 
 
 ```sh
 perfil='cf-0123456789abcdef'
-./camoufox-app agent "$perfil" tabs
+./tocanix agent "$perfil" tabs
 aba='1'
-./camoufox-app agent "$perfil" "$aba" Luna '#BC70FF' inspect
-./camoufox-app agent "$perfil" "$aba" Luna '#BC70FF' move 120 80
+./tocanix agent "$perfil" "$aba" Luna '#BC70FF' inspect
+./tocanix agent "$perfil" "$aba" Luna '#BC70FF' move 120 80
 ```
 
 Veja [como abrir abas, clicar, digitar e liberar o cursor](docs/guia.md#controle-por-aba). Em **Novo perfil** e **Editar perfil**, o campo [Tags](docs/guia.md#tags) aceita várias etiquetas separadas por vírgula. Abra **Tags** ao lado da busca ou no **Monitor** para marcar várias etiquetas. O filtro mostra os perfis com pelo menos uma das etiquetas selecionadas. A opção **Sem tags** inclui perfis sem etiqueta.
 
 ## Servidor local ou VPS
 
-O padrão é **Local**. Em **Servidor → VPS · SSH**, informe um destino SSH confiável e o caminho do `camoufox-server` da mesma versão. Clique em **Testar** e depois em **Conectar**. Cada destino tem sua própria biblioteca e executa os navegadores na máquina escolhida. Use `./camoufox-app --remote profile list` para consultar a VPS selecionada. [Preparar a VPS e voltar ao modo local](docs/guia.md#servidor-local-ou-vps).
+O padrão é **Local**. Em **Servidor → VPS · SSH**, informe um destino SSH confiável e o caminho do `tocanix-server` da mesma versão. Clique em **Testar** e depois em **Conectar**. Cada destino tem sua própria biblioteca e executa os navegadores na máquina escolhida. Use `./tocanix --remote profile list` para consultar a VPS selecionada. [Preparar a VPS e voltar ao modo local](docs/guia.md#servidor-local-ou-vps).
 
 ## Provedores
 
@@ -172,7 +174,9 @@ camoufox-cli --session exemplo close
 
 ## Dados e privacidade
 
-- **Perfis** — as preferências ficam em `~/Library/Application Support/Camoufox App/profiles.json`. A pasta `data/<id>/<navegador>/` separa cookies e armazenamento por perfil e integração. Trocar de navegador mantém os dados anteriores. Essa separação não equivale a usar contas distintas do macOS.
+**Atualização do Camoufox App** — O Tocanix mantém os perfis, as preferências e os provedores no diretório antigo se a nova pasta ainda não existir. O script `./camoufox-app` continua disponível na raiz do projeto para automações existentes. Atualize os caminhos absolutos de scripts que apontem para o nome antigo da pasta do projeto. [Veja os diretórios e as regras de compatibilidade](docs/guia.md#compatibilidade).
+
+- **Perfis** — as preferências ficam em `~/Library/Application Support/Tocanix/profiles.json`. A pasta `data/<id>/<navegador>/` separa cookies e armazenamento por perfil e integração. Trocar de navegador mantém os dados anteriores. Essa separação não equivale a usar contas distintas do macOS.
 - **Proxy** — selecione **Direto**, **SOCKS5**, **HTTP** ou **HTTPS**. O editor exibe o campo de endereço e o botão **Testar** quando o protocolo exige um servidor. Browser Use e Skyvern ocultam esses controles. Com um proxy HTTP, HTTPS ou SOCKS5 sem credenciais, o app testa o acesso a `https://example.com/` antes de iniciar. Se o teste falhar, a abertura é bloqueada. O teste não monitora continuamente o tráfego de uma sessão ativa.
 - **Logs** — o painel mantém até 300 operações em memória e oculta teclas, URLs de navegação, endereços de proxy e caminhos locais. Revise nomes de perfis e capturas antes de compartilhar um relato de erro.
 - **Pacotes** — o catálogo consulta npm, PyPI e GitHub Releases. As instalações gerenciadas ficam em `providers/` dentro da pasta de dados do app. Evite publicar essa pasta ou o conteúdo dos perfis.
@@ -198,10 +202,10 @@ O protocolo identifica cada pedido e intercala respostas, progresso de instalaç
 Para compilar cada parte separadamente, execute na raiz do projeto. No modo local, a interface procura o servidor na mesma pasta.
 
 ```sh
-cargo build --locked --no-default-features --features server --bin camoufox-server
-./target/debug/camoufox-server profile list
-cargo build --locked --no-default-features --features desktop --bin camoufox-app
-./target/debug/camoufox-app
+cargo build --locked --no-default-features --features server --bin tocanix-server
+./target/debug/tocanix-server profile list
+cargo build --locked --no-default-features --features desktop --bin tocanix
+./target/debug/tocanix
 ```
 
 | Onde começar | Responsabilidade |
@@ -236,7 +240,7 @@ cargo test --locked
 A suíte completa também requer `uv` e acesso à internet. Ela baixa pacotes, abre navegadores, testa sessões simultâneas e reproduz um som breve. Use uma pasta temporária curta para separar os dados de teste e respeitar o limite de tamanho dos caminhos de sockets no macOS.
 
 ```sh
-CAMOUFOX_APP_HOME="$(mktemp -d /tmp/cf-test.XXXXXX)" \
+TOCANIX_HOME="$(mktemp -d /tmp/cf-test.XXXXXX)" \
   cargo test --locked -- --include-ignored --test-threads=1
 ```
 

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+app=Tocanix.app/Contents/MacOS/tocanix
+if [ -x "$app" ]; then
+  exec "$app" "$@"
+fi
+cargo build --quiet --locked --bins
+exec target/debug/tocanix "$@"

@@ -1,6 +1,6 @@
 use super::*;
-use camoufox_app::activity::{self, Entry};
 use std::collections::VecDeque;
+use tocanix::activity::{self, Entry};
 
 pub struct Console {
     pub visible: bool,

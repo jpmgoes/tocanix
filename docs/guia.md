@@ -1,10 +1,12 @@
-# Guia de uso do Camoufox App
+# Guia de uso do Tocanix
+
+As capturas de versões anteriores ainda mostram Camoufox na barra lateral. Use `tocanix` para o aplicativo e `camoufox-cli` para o provedor.
 
 [Voltar ao README](../README.md) · [Monitor](#monitor-e-grade-de-abas) · [Provedores](#provedores) · [Logs do CLI](#logs-do-cli) · [Sessões do terminal](#sessões-do-terminal) · [Proxy](#proxy)
 
 ## Primeiro uso
 
-Abra **Camoufox.app** com dois cliques. O aplicativo cria três perfis iniciais editáveis no primeiro uso. Nenhum deles importa os dados de outros navegadores.
+Abra **Tocanix.app** com dois cliques. O aplicativo cria três perfis iniciais editáveis no primeiro uso. Nenhum deles importa os dados de outros navegadores.
 
 1. Clique em **Novo perfil**, escolha nome, cor e navegador.
 2. Escolha o modo de abertura e, se quiser, informe a página inicial e o proxy.
@@ -57,9 +59,9 @@ Os grupos antigos aparecem como etiquetas. Para os perfis importados com grupo C
 
 ## Perfis pelo terminal
 
-O comando `camoufox-app profile create` cria um registro na biblioteca, mesmo com a janela fechada. O comando `camoufox-cli open` inicia uma sessão do provedor que aparece em **Do terminal** enquanto estiver ativa. Os dois comandos têm finalidades diferentes.
+O comando `tocanix profile create` cria um registro na biblioteca, mesmo com a janela fechada. O comando `camoufox-cli open` inicia uma sessão do provedor que aparece em **Do terminal** enquanto estiver ativa. Os dois comandos têm finalidades diferentes.
 
-O script `./camoufox-app` usa o executável de `Camoufox.app` quando presente. Se alterar o código, rode `./bundle.sh` para atualizar o pacote. Sem pacote, o script usa Cargo. O agente e o app devem compartilhar o mesmo usuário e o mesmo diretório de dados. A variável opcional `CAMOUFOX_APP_HOME` seleciona uma biblioteca separada.
+O script `./tocanix` usa o executável de `Tocanix.app` quando presente. Se alterar o código, rode `./bundle.sh` para atualizar o pacote. Sem pacote, o script usa Cargo. O agente e o app devem compartilhar o mesmo usuário e o mesmo diretório de dados. A variável opcional `TOCANIX_HOME` seleciona uma biblioteca separada.
 
 | Opção de `profile create` | Uso |
 | --- | --- |
@@ -80,17 +82,17 @@ O app grava as alterações sob bloqueio e substitui o arquivo de forma atômica
 
 ## Controle por aba
 
-Abra um perfil salvo em modo **Embutido** ou **Headless** e escolha a grade com **⌘G**. Se a sessão já estava aberta quando você atualizou para a versão 0.10, pare e abra novamente para carregar o adaptador. Execute `./camoufox-app profile list` e localize seu `id` com `running` igual a `true`.
+Abra um perfil salvo em modo **Embutido** ou **Headless** e escolha a grade com **⌘G**. Se a sessão já estava aberta quando você atualizou para a versão 0.10, pare e abra novamente para carregar o adaptador. Execute `./tocanix profile list` e localize seu `id` com `running` igual a `true`.
 
-1. Consulte `./camoufox-app agent "$perfil" tabs`. Cada entrada contém `tab`, `index` e `active`. Para abrir uma aba adicional, use `./camoufox-app agent "$perfil" new`. O resultado contém o novo `tab`.
+1. Consulte `./tocanix agent "$perfil" tabs`. Cada entrada contém `tab`, `index` e `active`. Para abrir uma aba adicional, use `./tocanix agent "$perfil" new`. O resultado contém o novo `tab`.
 2. Entregue a cada agente uma aba diferente com identificador preenchido, um nome de até 24 caracteres e uma cor HEX. O identificador vale durante a sessão. Liste novamente após fechar uma aba ou reiniciar o navegador.
-3. Execute as ações no formato `./camoufox-app agent PERFIL ABA NOME COR AÇÃO [argumentos]`. Confira a aba pelo título antes de agir. Para mover o cursor e pesquisar manualmente, substitua os identificadores do exemplo e use o centro do campo retornado por `inspect`.
+3. Execute as ações no formato `./tocanix agent PERFIL ABA NOME COR AÇÃO [argumentos]`. Confira a aba pelo título antes de agir. Para mover o cursor e pesquisar manualmente, substitua os identificadores do exemplo e use o centro do campo retornado por `inspect`.
 
 ```sh
 perfil='cf-0123456789abcdef'
 aba='1'
 luna() {
-  ./camoufox-app agent "$perfil" "$aba" Luna '#BC70FF' "$@"
+  ./tocanix agent "$perfil" "$aba" Luna '#BC70FF' "$@"
 }
 luna open https://www.wikipedia.org/
 luna inspect
@@ -124,17 +126,17 @@ O marcador acompanha o último agente que agiu em cada aba e some após 30 segun
 ```sh
 npm ci
 npm run firefox
-cargo build --locked --no-default-features --features server --bin camoufox-server
-./target/debug/camoufox-server --version
+cargo build --locked --no-default-features --features server --bin tocanix-server
+./target/debug/tocanix-server --version
 ```
 
-Mantenha a pasta do projeto e o `node_modules` no servidor. Confira se o Node está no PATH do usuário em uma conexão SSH sem terminal. Em **Servidor → VPS · SSH**, informe `usuario@host` ou um alias do arquivo `~/.ssh/config`. Configure porta personalizada e chave no alias. Use `camoufox-server` se estiver no PATH ou um caminho absoluto sem espaços, como `/opt/camoufox-app/target/debug/camoufox-server`.
+Mantenha a pasta do projeto e o `node_modules` no servidor. Confira se o Node está no PATH do usuário em uma conexão SSH sem terminal. Em **Servidor → VPS · SSH**, informe `usuario@host` ou um alias do arquivo `~/.ssh/config`. Configure porta personalizada e chave no alias. Use `tocanix-server` se estiver no PATH ou um caminho absoluto sem espaços, como `/opt/tocanix/target/debug/tocanix-server`.
 
-**Testar** confere versão e leitura da biblioteca, que pode ser inicializada no primeiro acesso. **Conectar** salva a escolha em `desktop-server.json` no Mac. Para voltar, escolha **Local → Conectar**. A troca mantém as sessões anteriores no servidor de origem. Os perfis, proxies, instalações e dados dos navegadores ficam em cada máquina. O diretório padrão do servidor Linux é `~/.local/share/camoufox-app`.
+**Testar** confere versão e leitura da biblioteca, que pode ser inicializada no primeiro acesso. **Conectar** salva a escolha em `desktop-server.json` no Mac. Para voltar, escolha **Local → Conectar**. A troca mantém as sessões anteriores no servidor de origem. Os perfis, proxies, instalações e dados dos navegadores ficam em cada máquina. O diretório padrão do servidor Linux é `~/.local/share/tocanix`.
 
 O app inicia o serviço por SSH com verificação da chave do host e sem pedir senha. Não é necessário abrir uma porta da aplicação. Use uma máquina de confiança, pois ela terá acesso aos dados das sessões remotas. Em uma VPS sem ambiente gráfico, use **Embutido** ou **Headless**. O suporte de cada provedor depende da plataforma e das dependências instaladas. O transporte foi testado em SSH local no macOS. A implantação em uma VPS Linux externa continua pendente de validação.
 
-Por padrão, o terminal opera na biblioteca local mesmo com a interface conectada a uma VPS. Para usar a VPS selecionada, coloque `--remote` antes do comando, como em `./camoufox-app --remote profile list` ou `./camoufox-app --remote agent "$perfil" tabs`. Sem uma VPS selecionada, esses comandos falham.
+Por padrão, o terminal opera na biblioteca local mesmo com a interface conectada a uma VPS. Para usar a VPS selecionada, coloque `--remote` antes do comando, como em `./tocanix --remote profile list` ou `./tocanix --remote agent "$perfil" tabs`. Sem uma VPS selecionada, esses comandos falham.
 
 ## Cores
 
@@ -201,7 +203,7 @@ Abra **Provedores** na barra lateral. A primeira visita consulta os registros of
 
 As integrações usam sessões locais. O aplicativo não executa tarefas de IA nem contrata sessões na nuvem. No Browser Use e no Skyvern, um proxy preenchido bloqueia a abertura. No Obscura, as páginas podem renderizar de modo diferente dos navegadores convencionais. A licença detectada pelo app ainda precisa ser aceita pelo CloakBrowser.
 
-Os pacotes gerenciados e seus padrões ficam em `~/Library/Application Support/Camoufox App/providers/<pacote>/`. Instalações com Python usam ambientes separados do uv. Cada download cria uma nova pasta, e o arquivo `current.json` seleciona a instalação ativa. Os perfis anteriores mantêm as pastas originais.
+Os pacotes gerenciados e seus padrões ficam em `~/Library/Application Support/Tocanix/providers/<pacote>/`. Instalações com Python usam ambientes separados do uv. Cada download cria uma nova pasta, e o arquivo `current.json` seleciona a instalação ativa. Os perfis anteriores mantêm as pastas originais.
 
 Os botões têm relevo e se movem ao passar o ponteiro e ao pressionar. As operações em andamento têm indicadores animados na lista de perfis, na conexão, na navegação pelo painel, nos testes de proxy e nos logs.
 
@@ -259,7 +261,7 @@ O teste também se aplica a endereços enviados pelo painel em perfis com proxy 
 
 ## Onde ficam os arquivos
 
-A pasta padrão é `~/Library/Application Support/Camoufox App/`.
+A pasta padrão para novas instalações no Mac é `~/Library/Application Support/Tocanix/`.
 
 | Caminho relativo | Conteúdo |
 | --- | --- |
@@ -269,7 +271,19 @@ A pasta padrão é `~/Library/Application Support/Camoufox App/`.
 | `providers/<pacote>/options.txt` | Opções padrão do provedor |
 | `providers/<pacote>/slot-<uuid>/` | Arquivos da instalação privada |
 
-Para testar outra biblioteca, defina `CAMOUFOX_APP_HOME` ao iniciar o aplicativo pelo Terminal. Escolha um diretório exclusivo e curto. O app define permissões de acesso restritas ao usuário nessa pasta. A descoberta das sessões externas do Camoufox continua usando os sockets em `/tmp`.
+### Compatibilidade
+
+O nome do aplicativo passou de Camoufox App para Tocanix. O provedor Camoufox CLI mantém o nome e os comandos próprios. O cliente agora é `tocanix` e o servidor é `tocanix-server`. A configuração SSH também aceita o executável anterior `camoufox-server` da mesma versão.
+
+O cliente e o servidor procuram a biblioteca nesta ordem.
+
+1. O caminho indicado por `TOCANIX_HOME` ou, se ausente, `CAMOUFOX_APP_HOME`.
+2. A pasta Tocanix do Mac ou `~/.local/share/tocanix` no Linux, quando já existir.
+3. A biblioteca antiga, se existir, em `~/Library/Application Support/Camoufox App/` ou `~/.local/share/camoufox-app`. Os dados continuam no mesmo lugar para preservar referências a caminhos de navegadores e ambientes Python.
+
+Na primeira execução sem biblioteca, o Tocanix cria a pasta nova. Se as duas pastas já existirem, o aplicativo usa a nova sem mesclar os conteúdos.
+
+Para testar outra biblioteca, defina `TOCANIX_HOME` ao iniciar o aplicativo pelo Terminal. Escolha um diretório exclusivo e curto. O app define permissões de acesso restritas ao usuário nessa pasta. A descoberta das sessões externas do Camoufox continua usando os sockets em `/tmp`.
 
 ## Referências
 

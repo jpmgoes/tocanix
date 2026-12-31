@@ -1,4 +1,4 @@
-use camoufox_app::locale as l;
+use tocanix::locale as l;
 mod catalog;
 mod connection;
 use connection::Protocol;
@@ -6,23 +6,22 @@ mod cursors;
 mod ipc;
 mod monitor;
 mod server;
-use camoufox_app::shared::protocol::{Job, Request, Revision, Snapshot};
 use std::sync::atomic::{AtomicBool, Ordering};
+use tocanix::shared::protocol::{Job, Request, Revision, Snapshot};
 mod console;
 mod picker;
 mod profile_rows;
 mod tag_filter;
-use camoufox_app::shared as provider;
 use catalog::Catalog;
 use profile_rows::ProfileRows;
+use tocanix::shared as provider;
 mod sound;
-use camoufox_app::activity;
 use console::Console;
 use sound::{Cue, Sounds};
+use tocanix::activity;
 mod art;
 mod views;
 use art::{Art, Palette, Texture, texture};
-use camoufox_app::shared::{self as session, Engine, Library, Mode, Profile};
 use gpui::{prelude::*, *};
 use gpui_component::{
     Root, Theme, ThemeMode,
@@ -38,6 +37,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use tocanix::shared::{self as session, Engine, Library, Mode, Profile};
 type InputBox = Entity<InputState>;
 type Cx<'a> = Context<'a, Desk>;
 type Outcome = Result<(), String>;
@@ -1071,7 +1071,7 @@ impl Desk {
         });
     }
 }
-actions!(camoufox_app, [Quit]);
+actions!(tocanix, [Quit]);
 fn main() {
     if let Some(out) = std::env::args().nth(1).filter(|s| s == "target/mark.png") {
         art::fox(art::TONES[0], 64).save(out).unwrap();

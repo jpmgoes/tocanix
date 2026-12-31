@@ -1,4 +1,4 @@
-use camoufox_app::{
+use tocanix::{
     locale::{self as l, Language},
     provider::ALL,
     session::{Engine, Library, Mode, Profile},
@@ -15,6 +15,7 @@ fn language_round_trip_keeps_the_same_profiles_and_commands() {
     let ids = ALL.map(|e| e.label());
     let options = ALL.map(|e| e.example());
     let tips = ALL.map(|e| e.tip());
+    assert_eq!(l::brand(), "Tocanix");
     assert_eq!(l::save_open(), "Salvar e abrir");
     assert_eq!(l::profiles_count(5), "Perfis  ·  5");
     library.language = Language::En;
@@ -22,6 +23,7 @@ fn language_round_trip_keeps_the_same_profiles_and_commands() {
     let reopened: Library = serde_json::from_str(&saved).unwrap();
     reopened.language.activate();
     assert_eq!(l::current(), Language::En);
+    assert_eq!(l::brand(), "Tocanix");
     assert_eq!(l::save_open(), "Save and open");
     assert_eq!(l::profiles_count(5), "Profiles  ·  5");
     assert_eq!(l::package_available("ABC", "2.3"), "ABC 2.3 is available.");

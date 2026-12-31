@@ -1,11 +1,11 @@
 //! Local profile commands. Never initialize a window or launch a browser here.
 use anyhow::{Result, bail, ensure};
-use camoufox_app::{
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use tocanix::{
     locale as l,
     session::{self, Engine, Library, Mode, Profile, TONES},
 };
-use serde_json::{Value, json};
-use std::collections::HashMap;
 
 const ENGINES: [(&str, Engine); 8] = [
     ("camoufox", Engine::Camoufox),
@@ -129,7 +129,7 @@ pub fn run(args: &[String]) {
         [.., flag] if flag == "--help" || flag == "-h" => {
             println!("{}", l::agent_usage());
             println!(
-                "{}\n\ncamoufox-app profile list\ncamoufox-app profile create --name \"{}\" --color '#29B3A3'\n\n{}\n  --engine {}\n  --mode {}\n  --layout tabs | grid\n  --color '#RRGGBB'\n  --url https://example.org\n  --tags \"Lab,QA\"\n  --group Lab\n  --note QA\n  --proxy socks5://127.0.0.1:1080 | http://… | https://… | pending\n  --flags '--locale pt-BR'",
+                "{}\n\ntocanix profile list\ntocanix profile create --name \"{}\" --color '#29B3A3'\n\n{}\n  --engine {}\n  --mode {}\n  --layout tabs | grid\n  --color '#RRGGBB'\n  --url https://example.org\n  --tags \"Lab,QA\"\n  --group Lab\n  --note QA\n  --proxy socks5://127.0.0.1:1080 | http://… | https://… | pending\n  --flags '--locale pt-BR'",
                 l::cli_help(),
                 l::cli_example(),
                 l::cli_options(),

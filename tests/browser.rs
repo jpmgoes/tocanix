@@ -1,8 +1,8 @@
-use camoufox_app::{
+use serde_json::json;
+use tocanix::{
     provider::{self, ALL},
     session::*,
 };
-use serde_json::json;
 
 #[test]
 fn badges_preserve_other_flags_and_values() {
@@ -45,7 +45,7 @@ impl Drop for Running {
 #[test]
 #[ignore = "Starts the available providers with disposable profiles"]
 fn tab_lifecycle() {
-    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(std::env::var_os("TOCANIX_HOME").is_some());
     let mut failed = vec![];
     for engine in ALL.into_iter().chain([Engine::Firefox]) {
         if !provider::installed(engine).ready()
@@ -100,7 +100,7 @@ fn cursors_and_input() {
         thread,
         time::Duration,
     };
-    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(std::env::var_os("TOCANIX_HOME").is_some());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     listener.set_nonblocking(true).unwrap();

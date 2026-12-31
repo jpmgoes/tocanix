@@ -1,12 +1,12 @@
-use camoufox_app::shared::{
-    protocol::{self, Reply, Request},
-    *,
-};
 use serde_json::{Value, json};
 use std::{
     io::BufReader,
     path::PathBuf,
     process::{Child, ChildStdout, Command, Stdio},
+};
+use tocanix::shared::{
+    protocol::{self, Reply, Request},
+    *,
 };
 
 struct Service {
@@ -19,8 +19,8 @@ struct Service {
 impl Service {
     fn new() -> Self {
         let dir = PathBuf::from("/tmp").join(format!("srv-{}", uuid::Uuid::new_v4()));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_camoufox-server"))
-            .env("CAMOUFOX_APP_HOME", &dir)
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tocanix-server"))
+            .env("TOCANIX_HOME", &dir)
             .arg("--stdio")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -84,8 +84,8 @@ fn unchanged_scans_skip_the_library_but_observe_session_changes() {
     let stopped = service.scan(token);
     assert!(stopped.changed.is_none());
     assert!(!stopped.running.contains(&profile));
-    let output = Command::new(env!("CARGO_BIN_EXE_camoufox-server"))
-        .env("CAMOUFOX_APP_HOME", &service.dir)
+    let output = Command::new(env!("CARGO_BIN_EXE_tocanix-server"))
+        .env("TOCANIX_HOME", &service.dir)
         .args(["profile", "create", "--name", "New from CLI"])
         .output()
         .unwrap();
@@ -104,8 +104,8 @@ fn layout_is_per_profile_and_preserves_cli_writes() {
     let mut s = Service::new();
     let first = s.library().profiles[0].clone();
     assert!(!first.tab_grid);
-    let output = Command::new(env!("CARGO_BIN_EXE_camoufox-server"))
-        .env("CAMOUFOX_APP_HOME", &s.dir)
+    let output = Command::new(env!("CARGO_BIN_EXE_tocanix-server"))
+        .env("TOCANIX_HOME", &s.dir)
         .args(["profile", "create", "--name", "test", "--layout", "grid"])
         .output()
         .unwrap();
@@ -191,8 +191,8 @@ fn independent_thumbnails_do_not_change_selection() {
                 .clone()
                 .unwrap();
             let agent = |tab: &str, action: &[&str]| {
-                Command::new(env!("CARGO_BIN_EXE_camoufox-server"))
-                    .env("CAMOUFOX_APP_HOME", &s.dir)
+                Command::new(env!("CARGO_BIN_EXE_tocanix-server"))
+                    .env("TOCANIX_HOME", &s.dir)
                     .args(["agent", &p.id, tab, "Luna", "#BC70FF"])
                     .args(action)
                     .output()

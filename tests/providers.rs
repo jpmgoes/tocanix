@@ -1,5 +1,5 @@
-use camoufox_app::{provider::*, session::*};
 use serde_json::json;
+use tocanix::{provider::*, session::*};
 #[test]
 fn settings_are_typed() {
     for e in ALL {
@@ -32,7 +32,7 @@ fn unsupported_combinations_block_launch() {
 #[test]
 #[ignore = "Runs each installed provider in an isolated test directory"]
 fn smoke() {
-    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(std::env::var_os("TOCANIX_HOME").is_some());
     let mut failed = vec![];
     for e in ALL.into_iter().chain([Engine::Firefox]) {
         if !installed(e).ready() || e == Engine::CloakBrowser && !licensed() {
@@ -70,7 +70,7 @@ fn lifecycle() {
         std::fs::create_dir(&temp).unwrap();
         let result = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "lifecycle", "--ignored", "--nocapture"])
-            .env("CAMOUFOX_APP_HOME", &temp)
+            .env("TOCANIX_HOME", &temp)
             .env("CF_LIFECYCLE_CHILD", "1")
             .status()
             .unwrap();
@@ -103,12 +103,9 @@ fn lifecycle() {
     assert!(
         steps
             .iter()
-            .any(|step| step == camoufox_app::locale::stage_python_env())
+            .any(|step| step == tocanix::locale::stage_python_env())
     );
-    assert_eq!(
-        steps.last().unwrap(),
-        camoufox_app::locale::stage_validated()
-    );
+    assert_eq!(steps.last().unwrap(), tocanix::locale::stage_validated());
     let old = installed(e).dir.unwrap();
     assert!(old.exists());
     let guard = lock(e, false).unwrap();
