@@ -1,0 +1,127 @@
+# Guia de uso do Camoufox App
+
+[Voltar ao README](../README.md) · [Provedores](#provedores) · [Logs do CLI](#logs-do-cli) · [Sessões do terminal](#sessões-do-terminal) · [Proxy](#proxy)
+
+## Primeiro uso
+
+Abra **Camoufox.app** com dois cliques. O aplicativo cria três perfis iniciais editáveis no primeiro uso. Nenhum deles importa os dados de outros navegadores.
+
+1. Clique em **Novo perfil**, escolha nome, cor e navegador.
+2. Escolha o modo de abertura e, se quiser, informe a página inicial e o proxy.
+3. Clique em **Salvar e abrir**. Para abrir outro perfil, volte a **Todos os perfis**. O primeiro continua ativo.
+4. Clique no nome de uma sessão na lateral ou use **⌘1** a **⌘9** para alternar. Use os atalhos abaixo para navegar sem sair do teclado.
+5. Use **Parar** para encerrar a sessão do perfil. Edite com o botão de ajustes ao lado de **Abrir**. É possível trocar o navegador e o modo com o perfil parado.
+
+| Atalho | Ação |
+| --- | --- |
+| ⌘N | Criar perfil |
+| ⌘F | Focar a busca na biblioteca |
+| ⌘L | Editar o endereço no painel de navegação |
+| ⌘1 a ⌘9 | Acessar uma das nove primeiras sessões ativas |
+| ⌘J | Exibir ou ocultar os logs |
+| Esc | Fechar o painel de logs |
+| ⌘Q | Sair do gerenciador |
+
+**Sons do app** fica na barra lateral, acima de Aparência. A chave liga ou silencia os efeitos e mantém a escolha ao reabrir. Os sete sons são gerados em Rust e reproduzidos localmente pelo macOS. Há efeitos para cliques leves, botões em relevo, troca de painéis, abertura e encerramento de sessões, confirmações e avisos. A chave só controla a interface. O áudio das páginas permanece independente.
+
+Cada combinação de perfil e navegador tem sua própria pasta. Ao mudar de navegador, os dados anteriores ficam guardados para quando você voltar. O isolamento dos dados do navegador não substitui contas separadas do macOS.
+
+| Modo | Funcionamento |
+| --- | --- |
+| Embutido | Inicia sem janela externa e abre um painel interativo com imagens da página. Aceita cliques, teclas, rolagem, endereço, navegação e troca de abas. |
+| Janela | Inicia com a janela nativa do navegador. É o modo recomendado para vídeo, arrastar e soltar, extensões, diálogos do sistema e digitação mais intensa. |
+| Headless | Executa em segundo plano. **Acessar** conecta o painel interativo sem reiniciar o navegador. |
+
+**Acessar** sempre abre o painel da sessão atual. O painel usa capturas sucessivas e pode ter latência. A transição entre painéis e temas combina movimento e opacidade, com desfoque na ilustração e na entrada da prévia. Os três temas usam a fonte do sistema com kerning. Papel usa também Iowan Old Style nos títulos. A arte em pixels é gerada em Rust.
+
+## Provedores
+
+![Versões, recursos e opções dos provedores](../Provedores.png)
+
+Abra **Provedores** na barra lateral. A primeira visita consulta os registros oficiais npm, PyPI e GitHub Releases. Use **Verificar versões** para consultar novamente. Os números são versões dos pacotes de integração. No Obscura, a versão corresponde ao binário. As versões do Chrome do Mac e de binários baixados pelo fornecedor são independentes.
+
+- **Baixar** prepara uma cópia privada. **Atualizar** instala a versão estável mais recente, inclusive quando precisa reinstalar a mesma versão. A versão anterior fica em uso até a validação do novo pacote. Acompanhe as etapas em **Logs do CLI** e mantenha o app aberto até concluir.
+- **Remover** pede confirmação e mantém dados e flags. Uma instalação com origem **Do app** é excluída. Uma cópia original do terminal ou incluída no aplicativo é desativada. **Usar original** a reativa. O app preserva pacotes globais, caches compartilhados do fornecedor, licenças e o Chrome do sistema.
+- Pare as sessões do provedor antes de alterar o pacote. Mudar entre provedores em um perfil seleciona pastas de dados diferentes. Para manter as opções de uma integração, salve-as nos padrões do provedor. Trocar o provedor no editor limpa o campo de flags específicas do perfil.
+- Em **Padrões de inicialização**, use **Exemplo**, edite e clique em **Salvar**. Para restaurar o padrão do fornecedor use **Limpar** e **Salvar**. No editor do perfil, preencha **Flags deste perfil** para substituir somente as opções desejadas. O botão **Gerenciar** abre o painel e a seta volta ao rascunho.
+- São aceitos apenas os nomes e valores listados. As opções usam a forma `--nome valor` ou `--nome=valor`. O app converte as opções em argumentos ou parâmetros do SDK, sem passar comandos pelo shell. Identificadores, pastas, proxy e modos de janela têm controles próprios.
+
+| Pacote | Motor local e limites | Opções disponíveis |
+| --- | --- | --- |
+| [Camoufox CLI](https://github.com/Bin-Huang/camoufox-cli) | Firefox modificado. Detecta também sessões externas pelo socket. O instalador pode clonar o motor local na mesma versão do CLI. | `--timeout` em segundos, `--locale` |
+| [Playwright Core](https://github.com/microsoft/playwright) | Chrome instalado ou Firefox do Playwright. Um pacote controla os dois navegadores. | `--locale`, `--slow-mo`, `--color-scheme` |
+| [Browser Use](https://github.com/browser-use/browser-use) | Chrome local pelo LocalBrowser. Sem proxy neste adaptador. | `--viewport`, `--slow-mo` |
+| [Crawl4AI](https://github.com/unclecode/crawl4ai) | Chromium próprio pelo BrowserManager com contexto persistente. | `--viewport`, `--accept-downloads` |
+| [Obscura](https://github.com/h4ckf0r0day/obscura) | Servidor CDP local. Headless e painel embutido experimental. Sem janela nativa. O app confere o SHA-256 do arquivo de release. | `--max-connections`, `--quiet` |
+| [CloakBrowser](https://github.com/CloakHQ/CloakBrowser) | SDK Node. Para ativar, use **Copiar login** e execute o comando no Terminal. A licença fica com o fornecedor. O Chromium é baixado na primeira abertura autorizada. | `--locale`, `--slow-mo` |
+| [Skyvern](https://github.com/Skyvern-AI/skyvern) | Chrome local pelo inicializador do pacote Python. Sem proxy neste adaptador. | `--profile-directory`, `--slow-mo` |
+
+As integrações usam sessões locais. O aplicativo não executa tarefas de IA nem contrata sessões na nuvem. No Browser Use e no Skyvern, um proxy preenchido bloqueia a abertura. No Obscura, as páginas podem renderizar de modo diferente dos navegadores convencionais. A licença detectada pelo app ainda precisa ser aceita pelo CloakBrowser.
+
+Os pacotes gerenciados e seus padrões ficam em `~/Library/Application Support/Camoufox App/providers/<pacote>/`. Instalações com Python usam ambientes separados do uv. Cada download cria uma nova pasta, e o arquivo `current.json` seleciona a instalação ativa. Os perfis anteriores mantêm as pastas originais.
+
+Os botões têm relevo e se movem ao passar o ponteiro e ao pressionar. As operações em andamento têm indicadores animados na lista de perfis, na conexão, na navegação pelo painel, nos testes de proxy e nos logs.
+
+## Logs do CLI
+
+Use **⌘J** ou **Logs do CLI** para acompanhar o aplicativo sem sair da tela atual.
+
+- A operação mais recente aparece no topo. O painel mostra horário, origem, perfil, operação, resultado e duração. **IPC** identifica pedidos enviados ao processo local já em execução.
+- **Só CLI** filtra operações do Camoufox. **Pausar** congela a visualização. **Retomar** atualiza a lista. **Copiar** envia o conjunto filtrado para a área de transferência.
+- O histórico guarda até 300 operações na memória até fechar o aplicativo. O painel oculta teclas, endereços de navegação, valores de proxy e diretórios. As capturas repetitivas são representadas pelo início e pelas falhas da prévia.
+- O painel mostra o que o aplicativo executa. Detecta a entrada e a saída de sessões externas sem ler o histórico do terminal ou interceptar os comandos enviados por outros programas.
+
+## Sessões do terminal
+
+O monitor local acompanha sockets e arquivos PID do camoufox-cli para o mesmo usuário do Mac a cada 1,25 s. Para experimentar, abra uma sessão no terminal com um nome livre.
+
+```sh
+camoufox-cli --session minha-pesquisa open about:blank
+```
+
+Em **Do terminal**, clique em **Acessar**. É a mesma página. Mudanças no terminal aparecem no painel, e as interações do painel afetam a sessão. Para encerrar a sessão do exemplo, use o terminal de origem.
+
+```sh
+camoufox-cli --session minha-pesquisa close
+```
+
+A edição de um perfil Camoufox mostra seu identificador para uso no CLI enquanto o perfil estiver ativo. Uma sessão externa com o mesmo identificador aparece no perfil correspondente. A descoberta depende do protocolo local do CLI npm 0.8.0. Ela indica que o serviço da sessão está ativo. Se a janela tiver sido fechada manualmente e o serviço ainda estiver ativo sem página, encerre a sessão antes de reabrir.
+
+Fechar o gerenciador mantém os processos independentes. Use **Parar** antes de sair se quiser encerrá-los. Por padrão, o CLI iniciado pelo aplicativo tem um limite de inatividade de 24 horas. O painel conectado envia comandos periodicamente.
+
+## Proxy
+
+Aceita HTTP e HTTPS sem autenticação, por exemplo `http://127.0.0.1:8080`. Vazio significa conexão direta. **Testar** e a abertura de perfis com proxy fazem uma requisição HEAD a https://example.com/ via CONNECT, com validação TLS, sem exceções de NO_PROXY e com limite de 8 s. Falha de conexão, autenticação exigida, falha de certificado ou destino de teste bloqueado impedem a abertura. O app não tenta novamente em modo direto.
+
+O teste também se aplica a endereços enviados pelo painel em perfis com proxy configurado. Ele não monitora continuamente cada requisição. Sessões já iniciadas por fora mantêm a configuração original do terminal. O gerenciador não conhece o proxy dessas sessões.
+
+## Solução de problemas
+
+| Sintoma | O que verificar |
+| --- | --- |
+| O aplicativo não encontra o Node.js | Confira `node --version` no Terminal. O app procura no `PATH`, nas instalações do asdf, em `/opt/homebrew/bin` e em `/usr/local/bin`. Reinicie o app após instalar. |
+| O Playwright está disponível, mas o Firefox não abre | Na raiz do projeto, execute `npm ci` e `npm run firefox` para a versão incluída. Para a versão gerenciada, use **Atualizar** em **Provedores**. |
+| As versões disponíveis não aparecem | Confira a conexão com npm, PyPI e GitHub. Se o GitHub limitar as consultas, aguarde a renovação da cota antes de usar **Verificar versões** para o Obscura. |
+| A atualização está bloqueada | Pare todos os perfis da integração. O Playwright compartilha o pacote entre Chrome e Firefox. |
+| O proxy responde, mas o app bloqueia a abertura | Verifique se o proxy aceita CONNECT para `example.com:443` sem autenticação. Confira a mensagem em **Logs do CLI**. |
+| Uma sessão do terminal continua ativa após fechar a janela | Encerre a sessão pelo CLI com o mesmo nome usado na abertura. O processo pode continuar rodando sem uma página. |
+
+## Onde ficam os arquivos
+
+A pasta padrão é `~/Library/Application Support/Camoufox App/`.
+
+| Caminho relativo | Conteúdo |
+| --- | --- |
+| `profiles.json` | Perfis, tema e preferência de som, salvos por substituição atômica |
+| `data/<id>/<navegador>/` | Dados persistentes de cada combinação de perfil e navegador |
+| `providers/<pacote>/current.json` | Seleção da instalação gerenciada |
+| `providers/<pacote>/options.txt` | Opções padrão do provedor |
+| `providers/<pacote>/slot-<uuid>/` | Arquivos da instalação privada |
+
+Para testar outra biblioteca, defina `CAMOUFOX_APP_HOME` ao iniciar o aplicativo pelo Terminal. Escolha um diretório exclusivo e curto. O app define permissões de acesso restritas ao usuário nessa pasta. A descoberta das sessões externas do Camoufox continua usando os sockets em `/tmp`.
+
+## Referências
+
+- [Uso do Camoufox](https://camoufox.com/python/usage/) e [comandos do camoufox-cli](https://github.com/Bin-Huang/camoufox-cli)
+- [GPUI](https://gpui.rs/) e [GPUI Component](https://github.com/longbridge/gpui-component)
+- [Estudo de interface do Linear](https://linear.app/now/how-we-redesigned-the-linear-ui) para o alinhamento dos painéis e [Arc](https://arc.net/) para a navegação lateral.
