@@ -16,6 +16,11 @@ Abra **Camoufox.app** com dois cliques. O aplicativo cria três perfis iniciais 
 | --- | --- |
 | ⌘N | Criar perfil |
 | ⌘F | Focar a busca na biblioteca |
+| ⌘T e ⌘W | Abrir uma aba e fechar a atual |
+| ⌘⇧T | Reabrir o último endereço web fechado |
+| ⌃Tab e ⌃⇧Tab | Alternar entre a próxima aba e a anterior |
+| ⌘[ e ⌘] | Voltar e avançar no histórico |
+| ⌘R | Recarregar a página |
 | ⌘L | Editar o endereço no painel de navegação |
 | ⌘1 a ⌘9 | Acessar uma das nove primeiras sessões ativas |
 | ⌘J | Exibir ou ocultar os logs |
@@ -32,11 +37,25 @@ Cada combinação de perfil e navegador tem sua própria pasta. Ao mudar de nave
 | Janela | Inicia com a janela nativa do navegador. É o modo recomendado para vídeo, arrastar e soltar, extensões, diálogos do sistema e digitação mais intensa. |
 | Headless | Executa em segundo plano. **Acessar** conecta o painel interativo sem reiniciar o navegador. |
 
-**Acessar** sempre abre o painel da sessão atual. O painel usa capturas sucessivas e pode ter latência. A transição entre painéis e temas combina movimento e opacidade, com desfoque na ilustração e na entrada da prévia. Os três temas usam a fonte do sistema com kerning. Papel usa também Iowan Old Style nos títulos. A arte em pixels é gerada em Rust.
+## Navegação integrada
+
+**Acessar** conecta o painel à sessão atual. Clique em **+** para abrir uma aba com a barra de endereço em foco. Use o ícone de expansão ao lado de **Ir** para ocultar ou mostrar a biblioteca. Clique no título para trocar de aba ou no **×** para fechá-la. Fechar a última aba mantém o perfil ativo com uma página em branco. Use **Parar** na biblioteca para encerrar o perfil.
+
+**⌘⇧T** recupera somente o endereço HTTP ou HTTPS, sem restaurar formulários ou o histórico da página. O painel guarda até 12 endereços fechados durante a visualização. Sair do painel descarta essa lista.
+
+O ponteiro muda de forma sobre links e campos de texto. Os adaptadores Playwright encaminham movimento, pressão e soltura do mouse. No Camoufox CLI, o painel consulta o elemento sob o ponteiro e envia um evento de movimento à página. Alguns efeitos de passagem do mouse e gestos de arrastar exigem a janela nativa.
+
+Chrome e CloakBrowser tentam transmitir imagens via CDP e podem recorrer a capturas. Os demais adaptadores usam capturas sucessivas. Pode haver latência. Se a sessão já estava aberta ao atualizar o app, pare e reabra o perfil para carregar o novo adaptador.
+
+## Aparência
+
+A transição entre painéis e temas combina movimento e opacidade, com desfoque na ilustração e na entrada da prévia. Os três temas usam a fonte do sistema com kerning. Papel usa também Iowan Old Style nos títulos. A arte em pixels é gerada em Rust.
 
 ## Idioma
 
-Use **Idioma → PT-BR** ou **Language → EN** na barra lateral. A troca atualiza campos, botões, dicas e mensagens novas. Registros anteriores conservam o texto gerado na hora da operação. A opção `--locale` dos navegadores é independente do idioma da interface.
+![Seletor de idioma aberto no editor de perfil, com duas flags do Playwright selecionadas](Controles.png)
+
+Abra o seletor de idioma na barra lateral e escolha **🇧🇷 Português (BR)** ou **🇺🇸 English (US)**. A troca atualiza campos, botões, dicas e mensagens novas. Registros anteriores conservam o texto gerado na hora da operação. A opção `--locale` dos navegadores é independente do idioma da interface.
 
 ## Provedores
 
@@ -50,6 +69,7 @@ Abra **Provedores** na barra lateral. A primeira visita consulta os registros of
 - **Remover** pede confirmação e mantém dados e flags. Uma instalação com origem **Do app** é excluída. Uma cópia original do terminal ou incluída no aplicativo é desativada. **Usar original** a reativa. O app preserva pacotes globais, caches compartilhados do fornecedor, licenças e o Chrome do sistema.
 - Pare as sessões do provedor antes de alterar o pacote. Mudar entre provedores em um perfil seleciona pastas de dados diferentes. Para manter as opções de uma integração, salve-as nos padrões do provedor. Trocar o provedor no editor limpa o campo de flags específicas do perfil.
 - Em **Padrões de inicialização**, use **Exemplo**, edite e clique em **Salvar**. Para restaurar o padrão do fornecedor use **Limpar** e **Salvar**. No editor do perfil, preencha **Flags deste perfil** para substituir somente as opções desejadas. O botão **Gerenciar** abre o painel e a seta volta ao rascunho.
+- Clique em uma flag com **+** para inserir o valor de exemplo. Edite o texto acima para mudar esse valor. A marca **✓** indica as opções presentes no campo. Clique de novo para remover apenas aquela opção. Passe o ponteiro sobre a flag para consultar os valores aceitos.
 - São aceitos apenas os nomes e valores listados. As opções usam a forma `--nome valor` ou `--nome=valor`. O app converte as opções em argumentos ou parâmetros do SDK, sem passar comandos pelo shell. Identificadores, pastas, proxy e modos de janela têm controles próprios.
 
 | Pacote | Motor local e limites | Opções disponíveis |

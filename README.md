@@ -6,11 +6,11 @@ Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma
 
 [Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
 
-![Biblioteca com três perfis e o painel de logs do CLI aberto](Previa.png)
+![Biblioteca de perfis do Camoufox App](Previa.png)
 
 ## Instalação
 
-A versão **0.5.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
+A versão **0.6.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
 
 ### Executar a partir do código
 
@@ -61,10 +61,14 @@ O script cria `Camoufox.app` na pasta do projeto, inclui o Playwright Core, gera
 | Modo | Quando usar |
 | --- | --- |
 | **Janela** | Para trabalhar na janela nativa, assistir a vídeos ou usar diálogos do sistema. |
-| **Embutido** | Para navegar dentro do gerenciador. O painel recebe capturas sucessivas e envia cliques, teclas e rolagem. Pode haver latência. |
+| **Embutido** | Para navegar dentro do gerenciador. O painel mostra abas, acompanha o cursor e envia cliques, teclas e rolagem. Pode haver latência. |
 | **Headless** | Para manter o navegador em segundo plano e abrir o painel com **Acessar** quando precisar. |
 
-Em **Idioma**, escolha **PT-BR** ou **EN**. A interface muda imediatamente e mantém a preferência após reiniciar. Os nomes dos perfis, os dados digitados e o idioma do navegador permanecem independentes dessa escolha.
+No navegador integrado, clique em **+** ou pressione **⌘T**. Digite o endereço e pressione **Enter**. Use **⌃Tab** para alternar entre abas, **⌘W** para fechar e **⌘⇧T** para reabrir o último endereço web fechado. Veja os [atalhos e limites de cada integração](docs/guia.md#navegação-integrada).
+
+![Navegador integrado com duas abas de uma página local de demonstração](docs/Navegador.png)
+
+Na barra lateral, abra o seletor com a bandeira e escolha **🇧🇷 Português (BR)** ou **🇺🇸 English (US)**. A interface muda imediatamente e mantém a preferência após reiniciar. Os nomes dos perfis, os dados digitados e o idioma do navegador permanecem independentes dessa escolha.
 
 A barra lateral também permite alternar entre **Soft Dark**, **Soft Light** e **Papel**, além de silenciar os efeitos da interface sem afetar o áudio das páginas.
 
@@ -90,7 +94,7 @@ Passe o ponteiro sobre o **ⓘ** à direita de um provedor no editor de perfis o
 
 Em **Provedores**, consulte as versões, baixe, atualize ou remova uma integração. Pare as sessões do provedor antes de alterar a instalação. A versão exibida corresponde ao pacote ou binário de integração e pode ser diferente da versão do navegador.
 
-Em **Padrões de inicialização**, salve, por exemplo, `--locale pt-BR --color-scheme dark` para o Playwright. Se um perfil tiver `--color-scheme light` em **Flags deste perfil**, ele usará o tema claro e manterá o idioma. Consulte a [referência de opções por provedor](docs/guia.md#provedores).
+As flags de cada provedor aparecem como botões com **+**. Clique para adicionar uma opção, edite seu valor no campo e clique na opção marcada para removê-la. Em **Padrões de inicialização**, salve, por exemplo, `--locale pt-BR --color-scheme dark` para o Playwright. Se um perfil tiver `--color-scheme light` em **Flags deste perfil**, ele usará o tema claro e manterá o idioma. Consulte a [referência de opções por provedor](docs/guia.md#provedores).
 
 ## Sessões do Terminal
 
@@ -149,6 +153,8 @@ A suíte completa também requer `uv` e acesso à internet. Ela baixa pacotes, a
 CAMOUFOX_APP_HOME="$(mktemp -d /tmp/cf-test.XXXXXX)" \
   cargo test --locked -- --include-ignored --test-threads=1
 ```
+
+[tests/browser.rs](tests/browser.rs) testa as flags e o ciclo de vida das abas. O teste de interação serve uma página local para conferir cliques, cursores e histórico ao alternar entre abas no Camoufox, Chrome e Firefox.
 
 O teste de abertura percorre as integrações disponíveis nesse ambiente e pula o CloakBrowser sem licença. Uma pasta temporária nova não herda os provedores privados da biblioteca principal.
 
