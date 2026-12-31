@@ -509,7 +509,7 @@ pub fn rpc(p: &Profile, action: &str, params: Value) -> Result<Value> {
     request(p, action, params, None)
 }
 fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Result<Value> {
-    let trace = (!matches!(action, "tabs" | "screenshot")).then(|| {
+    let trace = (!matches!(action, "tabs" | "screenshot" | "mouse_move" | "eval")).then(|| {
         Trace::begin(
             Some(p),
             activity::provider(p),
@@ -539,30 +539,171 @@ fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Resul
     }
     Ok(v["data"].clone())
 }
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Tab {
+    pub index: usize,
+    pub tab: Option<String>,
+    pub active: bool,
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
+}
+impl Tab {
+    pub fn caption(&self) -> String {
+        if !self.title.trim().is_empty() {
+            return self.title.chars().take(100).collect();
+        }
+        Url::parse(&self.url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| l::tab_new().to_owned())
+    }
+    pub fn target(&self) -> Value {
+        json!({"index":self.index,"tab":self.tab})
+    }
+}
+
+fn list_tabs(p: &Profile, selected: Option<&str>) -> Result<Vec<Tab>> {
+    let mut data = request(p, "tabs", json!({}), selected)?;
+    serde_json::from_value(data["tabs"].take()).context(l::no_tab())
+}
+fn fresh_name() -> String {
+    format!("app-{}", Uuid::new_v4().simple())
+}
+
+pub fn browser_command(
+    p: &Profile,
+    action: &str,
+    params: Value,
+    selected: &mut Option<String>,
+) -> Result<()> {
+    // Native history includes links clicked inside a page. The CLI's own
+    // back/forward history only covers URLs opened by its navigation commands.
+    if p.engine == Engine::Camoufox && matches!(action, "back" | "forward") {
+        let expression = if action == "back" {
+            "history.back()"
+        } else {
+            "history.forward()"
+        };
+        let trace = Trace::begin(
+            Some(p),
+            activity::provider(p),
+            format!("IPC · {}", activity::operation(action)),
+        );
+        request(
+            p,
+            "eval",
+            json!({"expression":expression}),
+            selected.as_deref(),
+        )?;
+        trace.success();
+        return Ok(());
+    }
+    if p.engine != Engine::Camoufox || !matches!(action, "switch" | "new_tab" | "close_tab") {
+        return interact(p, action, params, selected.as_deref());
+    }
+    // Camoufox CLI has named page owners. Never reuse the previous owner's
+    // name for another page: that would erase its history and abandon the tab.
+    if action == "new_tab" {
+        let name = fresh_name();
+        request(p, "open", json!({"url":"about:blank"}), Some(&name))?;
+        *selected = Some(name);
+        return Ok(());
+    }
+    let mut tabs = list_tabs(p, selected.as_deref())?;
+    let index = tabs
+        .iter()
+        .position(|q| match params["tab"].as_str() {
+            Some(name) => q.tab.as_deref() == Some(name),
+            None => q.tab.is_none() && Some(q.index as u64) == params["index"].as_u64(),
+        })
+        .context(l::tab_gone())?;
+    let owner = tabs[index].tab.clone().unwrap_or_else(fresh_name);
+    if tabs[index].tab.is_none() || (action == "switch" && p.mode == Mode::Window) {
+        request(p, "switch", json!({"index":index}), Some(&owner))?;
+    }
+    if action == "switch" {
+        *selected = Some(owner);
+        return Ok(());
+    }
+    let active = tabs[index].active;
+    tabs.remove(index);
+    // Keep the session alive when the last page is closed. Adopt unowned
+    // popups first, since the CLI shuts down when the last named tab closes.
+    if tabs.is_empty() {
+        let name = fresh_name();
+        request(p, "open", json!({"url":"about:blank"}), Some(&name))?;
+        *selected = Some(name);
+    } else if active || tabs.iter().all(|t| t.tab.is_none()) {
+        let next = &tabs[index.min(tabs.len() - 1)];
+        let name = next.tab.clone().unwrap_or_else(fresh_name);
+        if next.tab.is_none() || p.mode == Mode::Window {
+            request(p, "switch", json!({"index":next.index}), Some(&name))?;
+        }
+        *selected = Some(name);
+    }
+    request(p, "close", json!({}), Some(&owner))?;
+    Ok(())
+}
+
+// Only numeric coordinates enter the fixed hit-test expression. No page
+// content or pointer coordinates are recorded by the activity console.
+pub fn pointer_move(p: &Profile, tab: Option<&str>, x: u32, y: u32) -> Result<String> {
+    let cursor = if p.engine == Engine::Camoufox {
+        let expression = format!(
+            r#"(()=>{{
+          const x={x},y={y},el=document.elementFromPoint(x,y);
+          if(!el)return "default";
+          const opts={{clientX:x,clientY:y,bubbles:true}};
+          el.dispatchEvent(new MouseEvent("mousemove",opts));
+          const cursor=getComputedStyle(el).cursor;
+          return cursor==="auto"&&(el.isContentEditable||el.matches("input,textarea"))?"text":cursor;
+        }})()"#
+        );
+        request(p, "eval", json!({"expression":expression}), tab)?["result"].take()
+    } else {
+        request(p, "mouse_move", json!({"x":x,"y":y}), tab)?["cursor"].take()
+    };
+    Ok(cursor
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .take(40)
+        .collect())
+}
+
 pub struct Frame {
     pub pixels: image::RgbaImage,
     pub url: String,
-    pub tabs: usize,
+    pub tabs: Vec<Tab>,
     pub index: usize,
     pub tab: Option<String>,
 }
 pub fn frame(p: &Profile, selected: Option<&str>) -> Result<Frame> {
-    let data = request(p, "tabs", json!({}), selected)?;
-    let tabs = data["tabs"].as_array().context(l::no_tab())?;
-    let active = tabs
+    let mut tabs = list_tabs(p, selected)?;
+    ensure!(!tabs.is_empty(), l::no_page());
+    let index = tabs
         .iter()
-        .find(|t| t["active"] == true)
-        .or_else(|| tabs.first())
-        .context(l::no_page())?;
-    let tab = active["tab"].as_str().or(selected).map(String::from);
+        .position(|t| t.active)
+        .or_else(|| tabs.iter().position(|t| t.tab.is_some()))
+        .unwrap_or(0);
+    let active = &mut tabs[index];
+    if p.engine == Engine::Camoufox && active.tab.is_none() {
+        let name = fresh_name();
+        request(p, "switch", json!({"index":index}), Some(&name))?;
+        active.tab = Some(name);
+    }
+    active.active = true;
+    let tab = active.tab.clone();
+    let url = active.url.clone();
     let shot = request(p, "screenshot", json!({}), tab.as_deref())?;
     let raw = STANDARD.decode(shot["base64"].as_str().context(l::no_image())?)?;
     let pixels = image::load_from_memory(&raw)?.into_rgba8();
     Ok(Frame {
         pixels,
-        url: active["url"].as_str().unwrap_or("").into(),
-        tabs: tabs.len(),
-        index: active["index"].as_u64().unwrap_or(0) as usize,
+        url,
+        tabs,
+        index,
         tab,
     })
 }

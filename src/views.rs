@@ -25,18 +25,92 @@ fn title(s: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
 fn icon(name: I, color: Rgba) -> Icon {
     Icon::new(name).with_size(px(16.)).text_color(color)
 }
-// Equal side slots keep the caption on the button's centerline, including
-// while a spinner, badge or status indicator replaces an icon.
-fn balanced(left: impl IntoElement, center: Div, right: impl IntoElement, edge: f32) -> Div {
-    let slot = || row().justify_center().w(px(edge)).flex_shrink_0();
+// Only controls present on each side take up space. The label fills the rest.
+fn balanced(left: impl IntoElement, center: Div, right: impl IntoElement) -> Div {
     row()
         .w_full()
-        .child(slot().child(left))
+        .gap(px(4.))
+        .child(left)
         .child(center.flex_1().min_w_0().text_center())
-        .child(slot().child(right))
+        .child(right)
+}
+fn library_item(left: impl IntoElement, center: Div, right: impl IntoElement) -> Div {
+    row()
+        .w_full()
+        .gap(px(9.))
+        .child(row().w(px(21.)).justify_center().child(left))
+        .child(center.flex_1().min_w_0())
+        .child(right)
 }
 fn action_icon(symbol: I, color: Rgba, caption: Div) -> Div {
-    balanced(icon(symbol, color), caption, div(), 20.)
+    balanced(icon(symbol, color), caption, div())
+}
+fn flag_badges(engine: Engine, field: &InputBox, c: Palette, cx: &mut Cx) -> Div {
+    let value = text(field, cx);
+    let mut strip = row().gap(px(6.)).flex_wrap().flex_shrink_0();
+    for &key in engine.allowed_flags() {
+        let input = field.clone();
+        let actual = engine.flag_value(&value, key);
+        let active = actual.is_some();
+        let note = engine
+            .reference()
+            .split('·')
+            .map(str::trim)
+            .find(|v| v.starts_with(key))
+            .unwrap_or(key);
+        let action = if active {
+            l::flag_remove(key)
+        } else {
+            l::flag_add(key)
+        };
+        let hint = format!("{action}   ·   {note}");
+        let fg = if active { c.accent } else { c.muted };
+        strip = strip.child(
+            button(format!("flag-{key}"), c, cx, move |_, w, cx| {
+                let next = engine.toggle_flag(&text(&input, cx), key);
+                input.update(cx, |i, cx| i.set_value(next, w, cx));
+            })
+            .px(px(9.))
+            .h(px(27.))
+            .gap(px(5.))
+            .rounded_full()
+            .border_1()
+            .border_color(if active { shade(c.accent, 0.4) } else { c.line })
+            .bg(if active { c.tint } else { c.card })
+            .child(
+                Icon::new(if active { I::Check } else { I::Plus })
+                    .with_size(px(12.))
+                    .text_color(fg),
+            )
+            .child(
+                label(key, 11.5, fg)
+                    .font_family("Menlo")
+                    .font_weight(FontWeight::MEDIUM),
+            )
+            .when_some(actual.filter(|s| !s.is_empty()), |b, v| {
+                b.child(
+                    label(v.to_string(), 11.5, c.fg)
+                        .max_w(px(80.))
+                        .truncate()
+                        .bg(c.card)
+                        .px(px(6.))
+                        .rounded_full(),
+                )
+            })
+            .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)),
+        );
+    }
+    strip
+}
+fn language_label(language: l::Language, c: Palette) -> Div {
+    let (flag, name) = match language {
+        l::Language::PtBr => ("🇧🇷", l::pt_br()),
+        l::Language::En => ("🇺🇸", l::english()),
+    };
+    row()
+        .gap_2()
+        .child(label(flag, 18., c.fg).font_family("Apple Color Emoji"))
+        .child(title(name, 13., c.fg))
 }
 fn brand(image: Texture, size: f32) -> Div {
     row()
@@ -404,11 +478,10 @@ impl Desk {
                 .gap(px(10.))
                 .mb_1()
                 .when(chosen, |b| b.bg(c.tint))
-                .child(balanced(
+                .child(library_item(
                     icon(symbol, fg),
                     title(name, 14., fg),
                     label(count.to_string(), 13., fg),
-                    24.,
                 )),
             );
         }
@@ -427,7 +500,7 @@ impl Desk {
             .mb_1()
             .gap(px(10.))
             .when(selected, |b| b.bg(c.tint))
-            .child(balanced(
+            .child(library_item(
                 icon(I::GalleryVerticalEnd, fg),
                 title(l::providers(), 14., fg),
                 if self.catalog.items.iter().any(|i| i.job.is_some()) {
@@ -435,7 +508,6 @@ impl Desk {
                 } else {
                     label(self.catalog.ready().to_string(), 13., fg).into_any_element()
                 },
-                24.,
             )),
         );
         side = side.child(
@@ -443,7 +515,7 @@ impl Desk {
                 .h(px(39.))
                 .gap(px(10.))
                 .when(self.logs.visible, |b| b.bg(c.tint))
-                .child(balanced(
+                .child(library_item(
                     icon(
                         I::SquareTerminal,
                         if self.logs.visible { c.accent } else { c.fg },
@@ -454,7 +526,6 @@ impl Desk {
                         if self.logs.visible { c.accent } else { c.fg },
                     ),
                     label(l::log_shortcut(), 12., c.muted),
-                    24.,
                 )),
         );
         let mut quick = col()
@@ -472,11 +543,12 @@ impl Desk {
                 })
                 .h(px(40.))
                 .when(chosen, |b| b.bg(c.hover))
-                .child(balanced(
+                .child(library_item(
                     self.portrait(p.color, 25., c),
-                    label(p.name.clone(), 14., c.fg).truncate(),
+                    label(p.name.clone(), 14., c.fg)
+                        .truncate()
+                        .overflow_hidden(),
                     dot(c.green),
-                    26.,
                 )),
             );
         }
@@ -543,79 +615,107 @@ impl Desk {
         } else {
             progress
         };
-        let mut languages = row()
-            .p(px(3.))
-            .gap(px(2.))
-            .bg(c.bg)
-            .rounded(px(10.))
+        let mut languages = col().relative().flex_shrink_0().mb_2().child(
+            button("language", c, cx, |s, _, _| {
+                s.language_menu = if s.language_menu.is_some() {
+                    None
+                } else {
+                    Some(Instant::now())
+                };
+            })
+            .h(px(37.))
+            .bg(c.card)
             .border_1()
-            .border_color(c.line);
-        for (language, name) in [
-            (l::Language::PtBr, l::pt_br()),
-            (l::Language::En, l::english()),
-        ] {
-            let chosen = self.lib.language == language;
-            languages = languages.child(
-                button(language.code(), c, cx, move |s, w, cx| {
-                    s.change_language(language, w, cx)
-                })
-                .h(px(25.))
-                .w(px(50.))
-                .px_0()
-                .rounded(px(7.))
-                .when(chosen, |b| b.bg(c.tint))
-                .child(title(name, 12., if chosen { c.accent } else { c.muted })),
-            );
+            .border_color(if self.language_menu.is_some() {
+                c.accent
+            } else {
+                c.line
+            })
+            .child(language_label(self.lib.language, c))
+            .child(spacer())
+            .child(icon(
+                if self.language_menu.is_some() {
+                    I::ChevronUp
+                } else {
+                    I::ChevronDown
+                },
+                c.muted,
+            ))
+            .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new(l::language()).build(w, cx)),
+        );
+        if let Some(at) = self.language_menu {
+            let t = ease(at);
+            let mut menu = col()
+                .id("language-menu")
+                .absolute()
+                .bottom(px(39. + 4. * t))
+                .left_0()
+                .w(px(195.))
+                .p_1()
+                .gap_1()
+                .opacity(t)
+                .bg(c.card)
+                .border_1()
+                .border_color(c.line)
+                .rounded(px(12.))
+                .shadow_lg()
+                .occlude();
+            for language in [l::Language::PtBr, l::Language::En] {
+                let active = language == self.lib.language;
+                menu = menu.child(
+                    button(language.code(), c, cx, move |s, w, cx| {
+                        s.language_menu = None;
+                        s.change_language(language, w, cx)
+                    })
+                    .h(px(36.))
+                    .when(active, |b| b.bg(c.tint))
+                    .child(language_label(language, c))
+                    .child(spacer())
+                    .when(active, |b| b.child(icon(I::Check, c.accent))),
+                );
+            }
+            languages = languages.child(deferred(menu));
         }
-        side.child(
-            row()
-                .px_2()
-                .mb_2()
-                .flex_shrink_0()
-                .child(title(l::language(), 12., c.muted))
-                .child(spacer())
-                .child(languages),
-        )
-        .child(
-            button("sounds", c, cx, |s, _, _| s.toggle_sound())
-                .h(px(38.))
-                .gap(px(10.))
-                .child(balanced(
-                    icon(I::Bell, if self.lib.muted { c.muted } else { c.accent }),
-                    title(l::app_sounds(), 14., c.fg),
-                    div()
-                        .relative()
-                        .w(px(33.))
-                        .h(px(19.))
-                        .rounded_full()
-                        .bg(c.muted.blend(shade(c.accent, sound)))
-                        .child(
-                            div()
-                                .absolute()
-                                .top(px(2.5))
-                                .left(px(2.5 + sound * 14.))
-                                .size(px(14.))
-                                .rounded_full()
-                                .bg(rgb(0xffffff))
-                                .shadow(vec![shadow(shade(rgb(0), 0.22), 1., 2.)]),
-                        ),
-                    33.,
-                )),
-        )
-        .child(
-            row()
-                .px_2()
-                .mb_2()
-                .mt_3()
-                .child(title(l::appearance(), 12., c.muted))
-                .child(spacer())
-                .child(label(
-                    [l::soft_dark(), l::soft_light(), l::paper()][self.lib.theme],
-                    12.,
-                    c.muted,
-                )),
-        )
-        .child(themes)
+        side.child(languages)
+            .child(
+                button("sounds", c, cx, |s, _, _| s.toggle_sound())
+                    .h(px(38.))
+                    .gap(px(10.))
+                    .child(balanced(
+                        icon(I::Bell, if self.lib.muted { c.muted } else { c.accent }),
+                        title(l::app_sounds(), 14., c.fg),
+                        div()
+                            .relative()
+                            .w(px(33.))
+                            .h(px(19.))
+                            .rounded_full()
+                            .bg(c.muted.blend(shade(c.accent, sound)))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top(px(2.5))
+                                    .left(px(2.5 + sound * 14.))
+                                    .size(px(14.))
+                                    .rounded_full()
+                                    .bg(rgb(0xffffff))
+                                    .shadow(vec![shadow(shade(rgb(0), 0.22), 1., 2.)]),
+                            ),
+                    )),
+            )
+            .child(
+                row()
+                    .px_2()
+                    .mb_2()
+                    .mt_3()
+                    .child(title(l::appearance(), 12., c.muted))
+                    .child(spacer())
+                    .child(label(
+                        [l::soft_dark(), l::soft_light(), l::paper()][self.lib.theme],
+                        12.,
+                        c.muted,
+                    )),
+            )
+            .child(themes)
     }
     fn banner(&self, c: Palette, cx: &mut Cx) -> Div {
         let t = ease(self.transition);
@@ -957,7 +1057,6 @@ impl Desk {
                         brand(logo.clone(), 22.),
                         title(choice.provider(), 13., if picked { c.accent } else { c.fg }),
                         provider_info(choice, logo, c),
-                        29.,
                     )),
                 );
             }
@@ -970,7 +1069,6 @@ impl Desk {
                             icon(I::Settings2, c.accent),
                             title(l::manage(), 13., c.accent),
                             div(),
-                            29.,
                         )),
                 );
             }
@@ -1068,7 +1166,6 @@ impl Desk {
                         },
                         title(if checking { l::testing() } else { l::test() }, 13., c.fg),
                         div(),
-                        20.,
                     )),
             );
         }
@@ -1101,12 +1198,12 @@ impl Desk {
             .gap_2()
             .child(heading(l::flags(), c))
             .child(row().child(entry(&e.flags, c, w, cx)))
-            .child(label(engine.reference(), 13., c.muted));
+            .child(flag_badges(engine, &e.flags, c, cx));
         let details = col()
             .id("settings")
             .flex_1()
             .overflow_y_scroll()
-            .gap(px(12.))
+            .gap(px(8.))
             .py_1()
             .min_h_0()
             .child(
@@ -1329,7 +1426,6 @@ impl Desk {
                             },
                             label(l::only_cli(), 12., if only { c.accent } else { c.fg }),
                             div(),
-                            19.,
                         )),
                     )
                     .child(
@@ -1363,35 +1459,149 @@ impl Desk {
             )
             .child(list)
     }
+    fn page_coords(&self, pos: Point<Pixels>, clip: bool) -> Option<(u32, u32)> {
+        let size = self.viewer.as_ref()?.frame.as_ref()?.size(0);
+        let b = ObjectFit::Contain.get_bounds(self.frame_bounds.get(), size);
+        if !clip && !b.contains(&pos) {
+            return None;
+        }
+        let width = u32::from(size.width);
+        let height = u32::from(size.height);
+        let x = ((pos.x - b.origin.x) / b.size.width * width as f32) as u32;
+        let y = ((pos.y - b.origin.y) / b.size.height * height as f32) as u32;
+        Some((
+            x.min(width.saturating_sub(1)),
+            y.min(height.saturating_sub(1)),
+        ))
+    }
+    fn release_pointer(&mut self, event: &MouseUpEvent) {
+        if let Some(v) = self.viewer.as_mut()
+            && std::mem::take(&mut v.dragging)
+            && let Some((x, y)) = self.page_coords(event.position, true)
+        {
+            self.send(
+                "mouse_up",
+                json!({"x":x,"y":y,"count":event.click_count.clamp(1,3)}),
+            );
+        }
+    }
     fn viewer(&self, v: &Viewer, c: Palette, w: &Window, cx: &mut Cx) -> Div {
-        let mut toolbar = row().gap_1();
-        for (a, sym) in [
-            ("back", I::ArrowLeft),
-            ("forward", I::ArrowRight),
-            ("reload", I::Redo),
+        let mut strip = row()
+            .id("tab-strip")
+            .track_scroll(&v.strip)
+            .overflow_x_scroll()
+            .flex_1()
+            .min_w_0()
+            .gap(px(4.))
+            .py_1();
+        for tab in &v.tabs {
+            let idx = tab.index;
+            let on = idx == v.index;
+            let hint = tab.caption();
+            let caption = hint.clone();
+            let fg = if on { c.accent } else { c.muted };
+            strip = strip.child(
+                row()
+                    .w(px(168.))
+                    .h(px(34.))
+                    .flex_shrink_0()
+                    .rounded(px(10.))
+                    .px(px(3.))
+                    .border_1()
+                    .border_color(if on { shade(c.accent, 0.4) } else { c.line })
+                    .bg(if on { c.tint } else { c.card })
+                    .child(
+                        button(format!("tab-{idx}"), c, cx, move |s, w, cx| {
+                            s.tab_command("switch", idx, w, cx)
+                        })
+                        .flex_1()
+                        .flex_shrink()
+                        .min_w_0()
+                        .px(px(5.))
+                        .h(px(28.))
+                        .child(icon(I::Globe, fg))
+                        .child(
+                            label(caption, 12.5, if on { c.fg } else { c.muted })
+                                .flex_1()
+                                .truncate(),
+                        )
+                        .tooltip(move |w, cx| {
+                            gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
+                        }),
+                    )
+                    .child(
+                        button(format!("tab-close-{idx}"), c, cx, move |s, w, cx| {
+                            s.tab_command("close_tab", idx, w, cx)
+                        })
+                        .size(px(23.))
+                        .px_0()
+                        .child(Icon::new(I::Close).with_size(px(13.)).text_color(c.muted))
+                        .tooltip(|w, cx| {
+                            gpui_component::tooltip::Tooltip::new(l::tab_close()).build(w, cx)
+                        }),
+                    ),
+            );
+        }
+        let tabs = row().gap_1().flex_shrink_0().child(strip).child(
+            button("new-tab", c, cx, |s, w, cx| {
+                s.tab_command("new_tab", 0, w, cx)
+            })
+            .size(px(32.))
+            .px_0()
+            .bg(c.tint)
+            .child(icon(I::Plus, c.accent))
+            .tooltip(|w, cx| {
+                gpui_component::tooltip::Tooltip::new(format!("{}  ⌘T", l::tab_new())).build(w, cx)
+            }),
+        );
+        let mut toolbar = row().gap_1().flex_shrink_0();
+        for (a, sym, hint) in [
+            ("back", I::ArrowLeft, l::page_back()),
+            ("forward", I::ArrowRight, l::page_forward()),
+            ("reload", I::Redo, l::page_reload()),
         ] {
             toolbar = toolbar.child(
-                button(a, c, cx, move |s, _, _| s.send(a, json!({})))
+                button(a, c, cx, move |s, w, cx| s.tab_command(a, 0, w, cx))
                     .px_2()
-                    .child(icon(sym, c.fg)),
+                    .child(icon(sym, c.fg))
+                    .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint).build(w, cx)),
             );
         }
-        toolbar = toolbar.child(entry(&v.location, c, w, cx)).child(
-            button("visit", c, cx, |s, w, cx| s.go(w, cx)).child(title(l::go(), 14., c.accent)),
-        );
-        if v.tabs > 1 {
-            let next = (v.index + 1) % v.tabs;
-            toolbar = toolbar.child(
-                button("tabs", c, cx, move |s, _, _| {
-                    s.send("switch", json!({"index":next}))
+        let expand_hint = if v.expanded {
+            l::viewer_restore()
+        } else {
+            l::viewer_expand()
+        };
+        toolbar = toolbar
+            .child(entry(&v.location, c, w, cx))
+            .child(button("visit", c, cx, |s, w, cx| s.go(w, cx)).child(title(
+                l::go(),
+                14.,
+                c.accent,
+            )))
+            .child(
+                button("expand", c, cx, |s, _, _| {
+                    if let Some(v) = s.viewer.as_mut() {
+                        v.expanded = !v.expanded;
+                    }
                 })
-                .bg(c.hover)
-                .child(label(l::tab_count(v.index + 1, v.tabs), 13., c.fg)),
+                .child(icon(
+                    if v.expanded { I::Minimize } else { I::Maximize },
+                    c.fg,
+                ))
+                .tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(expand_hint).build(w, cx)
+                }),
             );
-        }
         let mut header = row()
             .gap_2()
-            .child(button("home", c, cx, |s, w, _| s.home(w)).child(icon(I::LayoutDashboard, c.fg)))
+            .child(
+                button("home", c, cx, |s, w, _| s.home(w))
+                    .child(icon(I::LayoutDashboard, c.fg))
+                    .tooltip(|w, cx| {
+                        gpui_component::tooltip::Tooltip::new(l::back_library()).build(w, cx)
+                    }),
+            )
             .child(self.portrait(v.profile.color, 32., c))
             .child(title(v.profile.name.clone(), 18., c.fg).truncate())
             .child(spacer())
@@ -1417,23 +1627,28 @@ impl Desk {
                         },
                         title(l::stop(), 13., c.red),
                         div(),
-                        20.,
                     )),
             );
         }
         let measure = self.frame_bounds.clone();
         let mut view=row().flex_1().min_h_0().justify_center().relative().bg(c.rail).rounded(px(9.)).overflow_hidden()
             .track_focus(&v.focus)
-            .on_mouse_down(MouseButton::Left,cx.listener(|s,ev:&MouseDownEvent,w,_|{
-                let Some(v)=&s.viewer else{return};v.focus.focus(w);
-                let Some(frame)=&v.frame else{return};
-                let size=frame.size(0);
-                let b=ObjectFit::Contain.get_bounds(s.frame_bounds.get(),size);
-                if !b.contains(&ev.position){return}
-                let x=(ev.position.x-b.origin.x)/b.size.width*u32::from(size.width)as f32;
-                let y=(ev.position.y-b.origin.y)/b.size.height*u32::from(size.height)as f32;
-                s.send("mouse_click",json!({"x":x,"y":y}));
+            .cursor(v.cursor)
+            .on_mouse_move(cx.listener(|s,event:&MouseMoveEvent,_,_|{
+                if let Some(v)=s.viewer.as_ref() && let Some(coords)=s.page_coords(event.position,v.dragging){
+                    *v.pointer.lock().unwrap()=Some(coords);
+                }
             }))
+            .on_mouse_down(MouseButton::Left,cx.listener(|s,ev:&MouseDownEvent,w,_|{
+                let Some((x,y))=s.page_coords(ev.position,false) else{return};
+                let Some(v)=s.viewer.as_mut() else{return};
+                v.focus.focus(w);
+                v.dragging=v.profile.engine!=Engine::Camoufox;
+                let action=if v.dragging{"mouse_down"}else{"mouse_click"};
+                s.send(action,json!({"x":x,"y":y,"count":ev.click_count.clamp(1,3)}));
+            }))
+            .on_mouse_up(MouseButton::Left,cx.listener(|s,ev:&MouseUpEvent,_,_|s.release_pointer(ev)))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|s,ev:&MouseUpEvent,_,_|s.release_pointer(ev)))
             .on_scroll_wheel(cx.listener(|s,e:&ScrollWheelEvent,_,_|{
                 let dy=f32::from(e.delta.pixel_delta(px(40.)).y);
                 if dy.abs()>0.5{s.send("scroll",json!({"direction":if dy>0.{"up"}else{"down"},"amount":dy.abs().min(1200.)}));}
@@ -1482,8 +1697,9 @@ impl Desk {
         }
         col()
             .size_full()
-            .gap_3()
+            .gap(px(6.))
             .child(header)
+            .child(tabs)
             .child(toolbar)
             .child(view)
             .child(label(l::viewer_help(), 12., c.muted))
@@ -1495,7 +1711,8 @@ impl Render for Desk {
         let f = ease(self.theme_at);
         let log_t = self.logs.progress();
         let log_h = (f32::from(w.viewport_size().height) * 0.32).clamp(192., 360.);
-        if cx.global::<Motion>().moving()
+        if self.language_menu.is_some_and(|at| ease(at) < 1.)
+            || cx.global::<Motion>().moving()
             || (self.catalog.visible && ease(self.catalog.changed) < 1.)
             || self.sound_at.is_some_and(|at| ease(at) < 1.)
             || (0.0..1.0).contains(&log_t) && self.logs.visible
@@ -1553,6 +1770,7 @@ impl Render for Desk {
                     .opacity(t)
                     .child(content),
             );
+        let expanded = self.viewer.as_ref().is_some_and(|v| v.expanded);
         let mut screen = row()
             .track_focus(&self.base_focus)
             .size_full()
@@ -1563,6 +1781,36 @@ impl Render for Desk {
             .font(font_for(false))
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
                 let k = &ev.keystroke;
+                if s.language_menu.is_some() {
+                    match k.key.as_str() {
+                        "escape" => s.language_menu = None,
+                        "up" | "down" => {
+                            let language = if s.lib.language == l::Language::En {
+                                l::Language::PtBr
+                            } else {
+                                l::Language::En
+                            };
+                            s.change_language(language, w, cx);
+                        }
+                        "enter" => s.language_menu = None,
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                if k.modifiers.control
+                    && k.key == "tab"
+                    && let Some(v) = s.viewer.as_ref()
+                    && !v.tabs.is_empty()
+                {
+                    let n = v.tabs.len();
+                    let idx = (v.index + if k.modifiers.shift { n - 1 } else { 1 }) % n;
+                    s.tab_command("switch", idx, w, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if k.modifiers.platform {
                     match k.key.as_str() {
                         "j" => {
@@ -1570,12 +1818,31 @@ impl Render for Desk {
                             s.logs.toggle();
                         }
                         "n" if s.editor.is_none() => s.edit(None, w, cx),
-                        "l" if s.viewer.is_some() => s
-                            .viewer
-                            .as_ref()
-                            .unwrap()
-                            .location
-                            .update(cx, |i, cx| i.focus(w, cx)),
+                        "t" if s.viewer.is_some() => s.tab_command(
+                            if k.modifiers.shift {
+                                "reopen"
+                            } else {
+                                "new_tab"
+                            },
+                            0,
+                            w,
+                            cx,
+                        ),
+                        "w" if s.viewer.is_some() => {
+                            s.tab_command("close_tab", s.viewer.as_ref().unwrap().index, w, cx)
+                        }
+                        "r" if s.viewer.is_some() => s.tab_command("reload", 0, w, cx),
+                        "[" if s.viewer.is_some() => s.tab_command("back", 0, w, cx),
+                        "]" if s.viewer.is_some() => s.tab_command("forward", 0, w, cx),
+                        "l" if s.viewer.is_some() => {
+                            let field = &s.viewer.as_ref().unwrap().location;
+                            field.update(cx, |i, cx| i.focus(w, cx));
+                            field.focus_handle(cx).dispatch_action(
+                                &gpui_component::input::SelectAll,
+                                w,
+                                cx,
+                            );
+                        }
                         "f" if !s.catalog.visible && s.editor.is_none() && s.viewer.is_none() => {
                             s.search.update(cx, |i, cx| i.focus(w, cx))
                         }
@@ -1603,13 +1870,23 @@ impl Render for Desk {
                     cx.notify();
                 }
             }))
-            .child(self.sidebar(c, cx))
+            .when(!expanded, |d| d.child(self.sidebar(c, cx)))
             .child(panel);
+        if self.language_menu.is_some() {
+            screen = screen.child(div().absolute().inset_0().occlude().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|s, _, _, cx| {
+                    s.language_menu = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            ));
+        }
         if log_t > 0. {
             screen = screen.child(
                 div()
                     .absolute()
-                    .left(px(226.))
+                    .left(px(if expanded { 0. } else { 226. }))
                     .right_0()
                     .bottom(px(-log_h * (1. - log_t)))
                     .h(px(log_h))

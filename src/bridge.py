@@ -75,17 +75,51 @@ async def serve(ctx):
         asyncio.create_task(resize(page))
     ctx.on("page", selected)
 
+    async def tab_info(q, index):
+        try:
+            title = await q.title()
+        except Exception:
+            title = ""
+        return {"index":index, "tab":str(id(q)), "active":q==page, "url":q.url, "title":title}
+
     async def handle(action, p):
         nonlocal page
         if action == "close":
             return {"closed":True}
         if page.is_closed():
             page = ctx.pages[-1] if ctx.pages else await ctx.new_page()
+        pages = ctx.pages
         if action == "tabs":
-            return {"tabs":[{"index":i, "active":q==page, "url":q.url} for i,q in enumerate(ctx.pages)]}
-        if action == "switch":
-            page = ctx.pages[p["index"]]
+            return {"tabs":await asyncio.gather(*(tab_info(q,i) for i,q in enumerate(pages)))}
+        if action == "new_tab":
+            page = await ctx.new_page()
+            await resize(page)
             await page.bring_to_front()
+        elif action in ("switch","close_tab"):
+            target = next(q for q in pages if str(id(q))==p["tab"]) if p.get("tab") else pages[p["index"]]
+            if action=="close_tab":
+                if len(pages)==1:
+                    page = await ctx.new_page()
+                if page==target:
+                    index=pages.index(target)
+                    page=pages[index+1] if index+1<len(pages) else pages[index-1]
+                await target.close()
+            else:
+                page=target
+            await page.bring_to_front()
+        elif action == "mouse_move":
+            await page.mouse.move(p["x"],p["y"])
+            cursor=await page.evaluate("""([x,y])=>{
+              const el=document.elementFromPoint(x,y);
+              if (!el) return 'default';
+              const cur=getComputedStyle(el).cursor;
+              return cur==='auto' && (el.isContentEditable || el.matches('input, textarea'))?'text':cur;
+            }""",[p["x"],p["y"]])
+            return {"cursor":cursor}
+        elif action in ("mouse_down","mouse_up"):
+            await page.mouse.move(p["x"],p["y"])
+            method = page.mouse.down if action=="mouse_down" else page.mouse.up
+            await method(click_count=p["count"])
         elif action == "screenshot":
             raw = await page.screenshot(type="jpeg", quality=86, scale="css", timeout=4000)
             return {"base64":base64.b64encode(raw).decode("ascii")}

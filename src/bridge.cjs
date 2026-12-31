@@ -49,17 +49,82 @@ async function main() {
   let page = ctx.pages()[0] || await ctx.newPage();
   const nav = {waitUntil:'domcontentloaded',timeout:18000};
   ctx.on('page', p => { page = p; });
+  const ids = new WeakMap();
+  let sequence = 0;
+  function id(q) {
+    if (!ids.has(q)) ids.set(q, String(++sequence));
+    return ids.get(q);
+  }
+  // Chromium streams frames while a viewer is attached. Keep only the latest.
+  let cast, expiry;
+  async function stopCast() {
+    const old = cast;
+    cast = undefined;
+    if (old) await old.session.detach().catch(()=>{});
+  }
+  async function capture(target) {
+    if (['Chrome','CloakBrowser'].includes(cfg.engine)) {
+      clearTimeout(expiry);
+      if (cast?.target !== target) {
+        await stopCast();
+        try {
+          const session = await ctx.newCDPSession(target);
+          const state = cast = {session,target};
+          session.on('Page.screencastFrame', ({data,sessionId}) => {
+            state.frame = data;
+            session.send('Page.screencastFrameAck',{sessionId}).catch(()=>{});
+          });
+          await session.send('Page.startScreencast',{format:'jpeg',quality:85});
+        } catch { await stopCast(); }
+      }
+      expiry=setTimeout(stopCast,1800);
+      if (cast?.frame) return cast.frame;
+    }
+    return (await target.screenshot({type:'jpeg',quality:86,scale:'css',timeout:4000})).toString('base64');
+  }
   async function handle({action, params:p}) {
     if (page.isClosed()) page = ctx.pages().at(-1) || await ctx.newPage();
+    const pages = ctx.pages();
     switch (action) {
-      case 'tabs': return {tabs:ctx.pages().map((q,index) => ({index,active:q===page,url:q.url()}))};
-      case 'switch': {
-        const next = ctx.pages()[p.index];
-        if (!next) throw Error('Aba fechada');
-        page = next;
-        await page.bringToFront();
+      case 'tabs': return {tabs:await Promise.all(pages.map(async(q,index) => ({
+        index,tab:id(q),active:q===page,url:q.url(),title:await q.title().catch(()=>'')
+      })))};
+      case 'new_tab': {
+        page=await ctx.newPage();
+        if (cfg.engine !== 'Obscura') await page.bringToFront();
         break;
       }
+      case 'close_tab':
+      case 'switch': {
+        const target = p.tab ? pages.find(q=>id(q)===p.tab) : pages[p.index];
+        if (!target) throw Error('tab_closed');
+        if(action==='close_tab'){
+          if(pages.length===1) await ctx.newPage();
+          if(page===target) {
+            const index=pages.indexOf(target);
+            page=pages[index+1] || pages[index-1] || ctx.pages().at(-1);
+          }
+          await target.close();
+        } else page=target;
+        if (cfg.engine !== 'Obscura') await page.bringToFront();
+        break;
+      }
+      case 'mouse_move': {
+        await page.mouse.move(p.x,p.y);
+        const cursor = await page.evaluate(([x,y])=>{
+          const el=document.elementFromPoint(x,y);
+          if(!el)return 'default';
+          const cur=getComputedStyle(el).cursor;
+          return cur==='auto' && (el.isContentEditable || el.matches('input, textarea'))?'text':cur;
+        },[p.x,p.y]);
+        return {cursor};
+      }
+      case 'mouse_down':
+      case 'mouse_up':
+        await page.mouse.move(p.x,p.y);
+        if(action==='mouse_down') await page.mouse.down({clickCount:p.count});
+        else await page.mouse.up({clickCount:p.count});
+        break;
       case 'open': await page.goto(p.url,nav); break;
       case 'back': await page.goBack(nav); break;
       case 'forward': await page.goForward(nav); break;
@@ -67,7 +132,7 @@ async function main() {
       case 'mouse_click': await page.mouse.click(p.x,p.y); break;
       case 'press': await page.keyboard.press(p.key); break;
       case 'scroll': await page.mouse.wheel(0,p.direction==='up'?-p.amount:p.amount); break;
-      case 'screenshot': return {base64:(await page.screenshot({type:'jpeg',quality:86,scale:'css',timeout:4000})).toString('base64')};
+      case 'screenshot': return {base64:await capture(page)};
       case 'close': return {closed:true};
       default: throw Error('unknown_action');
     }

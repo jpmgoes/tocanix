@@ -120,7 +120,6 @@ impl Desk {
                         ))
                         .child(label(sub, 11.5, c.muted).truncate()),
                     provider_info(engine, self.art.providers[engine.index()].clone(), c),
-                    32.,
                 )),
             );
         }
@@ -320,7 +319,7 @@ impl Desk {
                     .child(spacer())
                     .child(icon(I::SquareTerminal, c.muted)),
             )
-            .child(paragraph(e.reference(), c))
+            .child(flag_badges(e, &item.options, c, cx))
             .child(row().child(entry(&item.options, c, w, cx)))
             .child(
                 row()
@@ -394,7 +393,6 @@ impl Desk {
                                 },
                                 title(l::check_versions(), 13., c.fg),
                                 div(),
-                                20.,
                             )),
                     ),
             )

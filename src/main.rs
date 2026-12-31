@@ -18,7 +18,7 @@ use gpui_component::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         mpsc::{self, Receiver, Sender},
@@ -40,7 +40,15 @@ enum Event {
     Check(String, Outcome),
     Notice(u64, String),
     PreviewError(u64, String),
-    Image(u64, Texture, Option<Texture>, String, usize, usize),
+    Image(
+        u64,
+        Texture,
+        Option<Texture>,
+        String,
+        Vec<session::Tab>,
+        usize,
+    ),
+    Cursor(u64, CursorStyle),
 }
 struct Editor {
     draft: Profile,
@@ -59,12 +67,21 @@ struct Viewer {
     blur: Option<Texture>,
     loaded: Instant,
     url: String,
-    tabs: usize,
+    tabs: Vec<session::Tab>,
+    strip: ScrollHandle,
+    pointer: Arc<std::sync::Mutex<Option<(u32, u32)>>>,
+    cursor: CursorStyle,
+    dragging: bool,
+    expanded: bool,
+    closed: Vec<String>,
+
     index: usize,
     focus: FocusHandle,
     epoch: u64,
 }
 struct Desk {
+    last_tabs: HashMap<String, String>,
+    language_menu: Option<Instant>,
     catalog: Catalog,
     sounds: Sounds,
     sound_at: Option<Instant>,
@@ -95,7 +112,10 @@ fn field(txt: &str, placeholder: &'static str, w: &mut Window, cx: &mut Cx) -> I
             .placeholder(placeholder)
     });
     cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Focus | InputEvent::Blur) {
+        if matches!(
+            event,
+            InputEvent::Focus | InputEvent::Blur | InputEvent::Change
+        ) {
             cx.notify();
         }
     })
@@ -185,6 +205,8 @@ impl Desk {
         let base_focus = cx.focus_handle();
         base_focus.focus(w);
         Self {
+            last_tabs: HashMap::new(),
+            language_menu: None,
             catalog: Catalog::new(w, cx),
             sounds: Sounds::new(),
             sound_at: None,
@@ -400,6 +422,11 @@ impl Desk {
                     self.warn(msg)
                 }
             }
+            Event::Cursor(epoch, cursor) => {
+                if let Some(v) = self.viewer.as_mut().filter(|v| v.epoch == epoch) {
+                    v.cursor = cursor;
+                }
+            }
             Event::Image(epoch, im, blur, url, tabs, index) => {
                 let Some(v) = self.viewer.as_mut().filter(|v| v.epoch == epoch) else {
                     return;
@@ -425,6 +452,22 @@ impl Desk {
                     });
                     v.url = url;
                 }
+                if v.tabs.len() != tabs.len() || v.index != index {
+                    let width = f32::from(v.strip.bounds().size.width);
+                    let offset = -f32::from(v.strip.offset().x);
+                    let x = index as f32 * 172.;
+                    if x < offset || x + 168. > offset + width {
+                        let new_offset = if x < offset {
+                            x
+                        } else {
+                            (x + 168. - width).max(0.)
+                        };
+                        let strip = v.strip.clone();
+                        w.on_next_frame(move |_, _| {
+                            strip.set_offset(point(px(-new_offset), px(0.)))
+                        });
+                    }
+                }
                 v.tabs = tabs;
                 v.index = index;
             }
@@ -435,6 +478,9 @@ impl Desk {
         self.catalog.visible = false;
         self.base_focus.focus(w);
         if let Some(v) = self.viewer.take() {
+            if let Some(owner) = v.tabs.get(v.index).and_then(|t| t.tab.as_ref()) {
+                self.last_tabs.insert(v.profile.key(), owner.clone());
+            }
             for old in [v.frame, v.blur].into_iter().flatten() {
                 let _ = w.drop_image(old);
             }
@@ -572,11 +618,51 @@ impl Desk {
         }
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let out = session::rpc(&p, "close", json!({}))
+            let out = session::rpc(&p, "close", json!({"force":true}))
                 .map(|_| ())
                 .map_err(|e| e.to_string());
             let _ = tx.send(Event::Closed(p.key(), out));
         });
+    }
+    fn tab_command(&mut self, action: &'static str, index: usize, w: &mut Window, cx: &mut Cx) {
+        let Some(v) = &mut self.viewer else { return };
+        let mut params = json!({});
+        match action {
+            "new_tab" => {
+                v.location.update(cx, |i, cx| {
+                    i.set_value("", w, cx);
+                    i.focus(w, cx);
+                });
+                v.url.clear();
+            }
+            "switch" | "close_tab" => {
+                let Some(tab) = v.tabs.get(index) else { return };
+                if action == "close_tab"
+                    && (tab.url.starts_with("http://") || tab.url.starts_with("https://"))
+                    && session::address(&tab.url).is_ok()
+                {
+                    if v.closed.len() >= 12 {
+                        v.closed.remove(0);
+                    }
+                    v.closed.push(tab.url.clone());
+                }
+                params = tab.target();
+                if action == "switch" || tab.active {
+                    v.focus.focus(w);
+                    v.url.clear();
+                    v.location.update(cx, |i, cx| i.set_value("", w, cx));
+                }
+            }
+            "reopen" => {
+                if let Some(url) = v.closed.pop() {
+                    v.focus.focus(w);
+                    let _ = v.command.send(("reopen", json!({"url":url})));
+                }
+                return;
+            }
+            _ => v.focus.focus(w),
+        }
+        let _ = v.command.send((action, params));
     }
     fn go(&mut self, w: &mut Window, cx: &mut Cx) {
         if let Some(v) = &self.viewer {
@@ -612,6 +698,8 @@ impl Desk {
         let (command, rx) = mpsc::channel::<(&'static str, Value)>();
         let focus = cx.focus_handle();
         focus.focus(w);
+        let pointer = Arc::new(std::sync::Mutex::new(None));
+        let remembered = self.last_tabs.get(&p.key()).cloned();
         self.viewer = Some(Viewer {
             navigating: false,
             profile: p.clone(),
@@ -621,34 +709,95 @@ impl Desk {
             blur: None,
             loaded: Instant::now(),
             url: String::new(),
-            tabs: 0,
+            tabs: vec![],
+            strip: ScrollHandle::new(),
+            pointer: pointer.clone(),
+            cursor: CursorStyle::Arrow,
+            dragging: false,
+            expanded: false,
+            closed: vec![],
             index: 0,
             focus,
             epoch,
         });
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let mut tab = None;
+            let mut tab = if p.engine == Engine::Camoufox {
+                remembered
+            } else {
+                None
+            };
+            let mut last_cursor = CursorStyle::Arrow;
+            let mut recent = Instant::now();
             let mut deadline = Instant::now();
             let mut failed = false;
             let mut initial = true;
             loop {
-                match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                match rx.recv_timeout(
+                    deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(20)),
+                ) {
                     Ok((a, params)) => {
-                        let nav = matches!(a, "open" | "back" | "forward" | "reload" | "switch");
+                        recent = Instant::now();
+                        let nav = matches!(
+                            a,
+                            "open"
+                                | "back"
+                                | "forward"
+                                | "reload"
+                                | "switch"
+                                | "new_tab"
+                                | "close_tab"
+                                | "reopen"
+                        );
                         if nav {
                             let _ = tx.send(Event::Navigating(epoch, true));
                         }
-                        if let Err(e) = session::interact(&p, a, params, tab.as_deref()) {
+                        if matches!(a, "mouse_up" | "mouse_down" | "mouse_click") || nav {
+                            pointer.lock().unwrap().take();
+                        }
+                        let result = if a == "reopen" {
+                            session::browser_command(&p, "new_tab", json!({}), &mut tab).and_then(
+                                |_| session::browser_command(&p, "open", params, &mut tab),
+                            )
+                        } else {
+                            session::browser_command(&p, a, params, &mut tab)
+                        };
+                        if let Err(e) = result {
                             let _ = tx.send(Event::Notice(epoch, e.to_string()));
                         }
                         if nav {
                             let _ = tx.send(Event::Navigating(epoch, false));
                         }
-                        deadline = Instant::now() + Duration::from_millis(18);
+                        deadline = deadline.min(Instant::now() + Duration::from_millis(15));
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
+                        let pending = pointer.lock().unwrap().take();
+                        if let Some((x, y)) = pending
+                            && let Ok(name) = session::pointer_move(&p, tab.as_deref(), x, y)
+                        {
+                            recent = Instant::now();
+                            let cursor = match name.as_str() {
+                                "pointer" => CursorStyle::PointingHand,
+                                "text" | "vertical-text" => CursorStyle::IBeam,
+                                "grab" => CursorStyle::OpenHand,
+                                "grabbing" => CursorStyle::ClosedHand,
+                                "crosshair" => CursorStyle::Crosshair,
+                                "not-allowed" => CursorStyle::OperationNotAllowed,
+                                "col-resize" | "ew-resize" => CursorStyle::ResizeLeftRight,
+                                "row-resize" | "ns-resize" => CursorStyle::ResizeUpDown,
+                                _ => CursorStyle::Arrow,
+                            };
+                            if cursor != last_cursor {
+                                last_cursor = cursor;
+                                let _ = tx.send(Event::Cursor(epoch, cursor));
+                            }
+                        }
+                        if Instant::now() < deadline {
+                            continue;
+                        }
                         match session::frame(&p, tab.as_deref()) {
                             Ok(f) => {
                                 if initial || failed {
@@ -659,6 +808,10 @@ impl Desk {
                                     );
                                 }
                                 failed = false;
+                                if tab != f.tab {
+                                    last_cursor = CursorStyle::Arrow;
+                                    let _ = tx.send(Event::Cursor(epoch, last_cursor));
+                                }
                                 tab = f.tab;
                                 let blur = if initial {
                                     initial = false;
@@ -690,8 +843,16 @@ impl Desk {
                                 failed = true;
                             }
                         }
-                        deadline =
-                            Instant::now() + Duration::from_millis(if failed { 950 } else { 130 });
+                        deadline = Instant::now()
+                            + Duration::from_millis(if failed {
+                                950
+                            } else if recent.elapsed() > Duration::from_secs(3) {
+                                145
+                            } else if p.engine == Engine::Camoufox {
+                                58
+                            } else {
+                                32
+                            });
                     }
                 }
             }

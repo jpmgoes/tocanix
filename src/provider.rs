@@ -128,7 +128,45 @@ impl Engine {
         }
     }
     // Translations may change examples, never the permitted command-line options.
-    fn allowed_flags(self) -> &'static [&'static str] {
+    pub fn flag_value<'a>(self, input: &'a str, name: &str) -> Option<&'a str> {
+        let mut parts = input.split_whitespace().peekable();
+        while let Some(part) = parts.next() {
+            if let Some((key, value)) = part.split_once('=') {
+                if key == name {
+                    return Some(value);
+                }
+            } else if part == name {
+                return Some(if name == "--quiet" {
+                    ""
+                } else {
+                    parts.next().filter(|v| !v.starts_with("--")).unwrap_or("")
+                });
+            }
+        }
+        None
+    }
+    pub fn toggle_flag(self, input: &str, name: &str) -> String {
+        if !self.allowed_flags().contains(&name) {
+            return input.to_owned();
+        }
+        if self.flag_value(input, name).is_none() {
+            let value = self.flag_value(self.example(), name).unwrap_or("");
+            return format!("{} {name} {value}", input.trim()).trim().to_owned();
+        }
+        let mut parts = input.split_whitespace().peekable();
+        let mut result = vec![];
+        while let Some(part) = parts.next() {
+            if part == name {
+                if name != "--quiet" && parts.peek().is_some_and(|w| !w.starts_with("--")) {
+                    parts.next();
+                }
+            } else if part.split_once('=').is_none_or(|(k, _)| k != name) {
+                result.push(part);
+            }
+        }
+        result.join(" ")
+    }
+    pub fn allowed_flags(self) -> &'static [&'static str] {
         match self {
             Camoufox => &["--timeout", "--locale"],
             Chrome | Firefox => &["--slow-mo", "--locale", "--color-scheme"],
