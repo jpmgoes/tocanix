@@ -161,6 +161,7 @@ impl Library {
         let lib: Self = serde_json::from_slice(&fs::read(root().join("profiles.json"))?)?;
         ensure!(lib.theme < 3, l::theme_invalid());
         for p in &lib.profiles {
+            ensure!(!p.external, l::owned_terminal());
             p.validate()?;
         }
         Ok(lib)

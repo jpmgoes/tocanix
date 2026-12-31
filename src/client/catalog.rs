@@ -76,7 +76,7 @@ impl Catalog {
 }
 impl Desk {
     pub fn show_catalog(&mut self, e: Engine, w: &mut Window) {
-        if self.viewer.is_some() {
+        if self.viewer.is_some() || self.board.visible {
             self.home(w);
         }
         self.base_focus.focus(w);

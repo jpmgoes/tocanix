@@ -3,6 +3,8 @@ use super::*;
 mod catalog_view;
 #[path = "color_view.rs"]
 mod color_view;
+#[path = "monitor_view.rs"]
+mod monitor_view;
 use art::TONES;
 use gpui_component::{Icon, IconName as I, Sizable, input::Input};
 fn row() -> Div {
@@ -443,7 +445,7 @@ impl Desk {
                 row()
                     .px_2()
                     .gap_2()
-                    .mb(px(34.))
+                    .mb(px(17.))
                     .child(img(self.art.icons[&TONES[0]].clone()).size(px(36.)))
                     .child(title(l::brand(), 20., c.fg)),
             )
@@ -467,6 +469,7 @@ impl Desk {
         .enumerate()
         {
             let chosen = !self.catalog.visible
+                && !self.board.visible
                 && self.filter == i
                 && self.editor.is_none()
                 && viewing.is_none();
@@ -487,6 +490,19 @@ impl Desk {
                 )),
             );
         }
+        let fg = if self.board.visible { c.accent } else { c.fg };
+        side = side.child(
+            button("monitor", c, cx, |s, w, _| s.show_monitor(w))
+                .h(px(39.))
+                .gap(px(10.))
+                .mb_1()
+                .when(self.board.visible, |b| b.bg(c.tint))
+                .child(library_item(
+                    monitor_view::layout_icon(true, fg),
+                    title(l::monitor(), 14., fg),
+                    label("⇧⌘M", 12., c.muted),
+                )),
+        );
         let selected = self.catalog.visible;
         let fg = if selected { c.accent } else { c.fg };
         side = side.child(
@@ -565,7 +581,7 @@ impl Desk {
             );
         }
         side = side
-            .child(div().bg(c.line).h(px(1.)).mx_2().my(px(20.)))
+            .child(div().bg(c.line).h(px(1.)).mx_2().my(px(12.)))
             .child(
                 div()
                     .px_3()
@@ -1611,18 +1627,29 @@ impl Desk {
                     ),
             );
         }
-        let tabs = row().gap_1().flex_shrink_0().child(strip).child(
-            button("new-tab", c, cx, |s, w, cx| {
-                s.tab_command("new_tab", 0, w, cx)
+        let tabs = row()
+            .gap_1()
+            .flex_shrink_0()
+            .when(!v.grid(), |r| r.child(strip))
+            .when(v.grid(), |r| {
+                r.child(title(l::grid_tabs(), 15., c.fg))
+                    .child(badge(&l::tab_total(v.tabs.len()), c))
+                    .child(spacer())
             })
-            .size(px(32.))
-            .px_0()
-            .bg(c.tint)
-            .child(icon(I::Plus, c.accent))
-            .tooltip(|w, cx| {
-                gpui_component::tooltip::Tooltip::new(format!("{}  ⌘T", l::tab_new())).build(w, cx)
-            }),
-        );
+            .child(
+                button("new-tab", c, cx, |s, w, cx| {
+                    s.tab_command("new_tab", 0, w, cx)
+                })
+                .size(px(32.))
+                .px_0()
+                .bg(c.tint)
+                .child(icon(I::Plus, c.accent))
+                .tooltip(|w, cx| {
+                    gpui_component::tooltip::Tooltip::new(format!("{}  ⌘T", l::tab_new()))
+                        .build(w, cx)
+                }),
+            );
+        let tabs = tabs.child(monitor_view::layouts(v, c, cx));
         let mut toolbar = row().gap_1().flex_shrink_0();
         for (a, sym, hint) in [
             ("back", I::ArrowLeft, l::page_back()),
@@ -1662,23 +1689,42 @@ impl Desk {
                     gpui_component::tooltip::Tooltip::new(expand_hint).build(w, cx)
                 }),
             );
+        let return_hint = if v.from_monitor {
+            l::return_monitor()
+        } else if v.profile.tab_grid && !v.grid() {
+            l::return_grid()
+        } else {
+            l::back_library()
+        };
+        let loading = if v.grid() {
+            !self.board.tiles.values().any(|t| t.image.is_some())
+        } else {
+            v.frame.is_none()
+        };
         let mut header = row()
             .gap_2()
             .child(
-                button("home", c, cx, |s, w, _| s.home(w))
-                    .child(icon(I::LayoutDashboard, c.fg))
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new(l::back_library()).build(w, cx)
+                button("home", c, cx, |s, w, _| s.back_to_board(w))
+                    .child(icon(
+                        if v.from_monitor || (v.profile.tab_grid && !v.grid()) {
+                            I::ArrowLeft
+                        } else {
+                            I::LayoutDashboard
+                        },
+                        c.fg,
+                    ))
+                    .tooltip(move |w, cx| {
+                        gpui_component::tooltip::Tooltip::new(return_hint).build(w, cx)
                     }),
             )
             .child(self.portrait(v.profile.tone(), 32., c))
             .child(title(v.profile.name.clone(), 18., c.fg).truncate())
             .child(spacer())
-            .when(v.navigating || v.frame.is_none(), |r| {
+            .when(v.navigating || loading, |r| {
                 r.child(busy("page-loading", c))
                     .child(label(l::loading(), 13., c.accent))
             })
-            .when(!v.navigating && v.frame.is_some(), |r| {
+            .when(!v.navigating && !loading, |r| {
                 r.child(dot(c.green)).child(label(l::live(), 13., c.green))
             })
             .child(badge(v.profile.engine.display(), c));
@@ -1698,6 +1744,15 @@ impl Desk {
                         div(),
                     )),
             );
+        }
+        if v.grid() {
+            return col()
+                .size_full()
+                .gap(px(8.))
+                .child(header)
+                .child(tabs)
+                .child(self.tab_matrix(v, w, c, cx))
+                .child(label(l::grid_hint(), 12., c.muted));
         }
         let measure = self.frame_bounds.clone();
         let mut view=row().flex_1().min_h_0().justify_center().relative().bg(c.rail).rounded(px(9.)).overflow_hidden()
@@ -1782,6 +1837,11 @@ impl Render for Desk {
         let log_t = self.logs.progress();
         let log_h = (f32::from(w.viewport_size().height) * 0.32).clamp(192., 360.);
         if self.language_menu.is_some_and(|at| ease(at) < 1.)
+            || self
+                .board
+                .tiles
+                .values()
+                .any(|t| t.arrived.is_some_and(|at| ease(at) < 1.))
             || cx.global::<Motion>().moving()
             || (self.catalog.visible && ease(self.catalog.changed) < 1.)
             || self.sound_at.is_some_and(|at| ease(at) < 1.)
@@ -1796,6 +1856,8 @@ impl Render for Desk {
         let c = Palette::at(self.prev_theme, self.lib.theme, f);
         let content = if self.catalog.visible {
             self.marketplace(c, w, cx)
+        } else if self.board.visible {
+            self.profile_matrix(w, c, cx)
         } else if let Some(e) = &self.editor {
             self.editor(e, c, w, cx)
         } else if let Some(v) = &self.viewer {
@@ -1893,6 +1955,10 @@ impl Render for Desk {
                 }
                 if k.modifiers.platform {
                     match k.key.as_str() {
+                        "m" if k.modifiers.shift && s.editor.is_none() => s.show_monitor(w),
+                        "g" if s.viewer.is_some() => {
+                            s.layout(!s.viewer.as_ref().unwrap().grid(), w)
+                        }
                         "j" => {
                             s.play(Cue::Switch);
                             s.logs.toggle();
@@ -1915,6 +1981,9 @@ impl Render for Desk {
                         "[" if s.viewer.is_some() => s.tab_command("back", 0, w, cx),
                         "]" if s.viewer.is_some() => s.tab_command("forward", 0, w, cx),
                         "l" if s.viewer.is_some() => {
+                            if let Some(v) = s.viewer.as_ref() {
+                                v.grid.store(false, Ordering::Relaxed);
+                            }
                             let field = &s.viewer.as_ref().unwrap().location;
                             field.update(cx, |i, cx| i.focus(w, cx));
                             field.focus_handle(cx).dispatch_action(
@@ -1923,7 +1992,11 @@ impl Render for Desk {
                                 cx,
                             );
                         }
-                        "f" if !s.catalog.visible && s.editor.is_none() && s.viewer.is_none() => {
+                        "f" if !s.board.visible
+                            && !s.catalog.visible
+                            && s.editor.is_none()
+                            && s.viewer.is_none() =>
+                        {
                             s.search.update(cx, |i, cx| i.focus(w, cx))
                         }
                         "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
@@ -1941,6 +2014,15 @@ impl Render for Desk {
                     cx.notify();
                 } else if k.key == "escape" && s.logs.visible {
                     s.logs.toggle();
+                    cx.notify();
+                } else if k.key == "escape"
+                    && (s.board.visible
+                        || s.viewer
+                            .as_ref()
+                            .is_some_and(|v| v.grid() || v.from_monitor || v.profile.tab_grid))
+                {
+                    s.back_to_board(w);
+                    cx.stop_propagation();
                     cx.notify();
                 } else if k.key == "escape" && s.catalog.visible {
                     s.hide_catalog(w);

@@ -1,7 +1,9 @@
 use camoufox_app::locale as l;
 mod catalog;
 mod ipc;
+mod monitor;
 use camoufox_app::shared::protocol::{Job, Request};
+use std::sync::atomic::{AtomicBool, Ordering};
 mod console;
 mod picker;
 use camoufox_app::shared as provider;
@@ -33,6 +35,9 @@ type InputBox = Entity<InputState>;
 type Cx<'a> = Context<'a, Desk>;
 type Outcome = Result<(), String>;
 enum Event {
+    ServerDown,
+    Board(monitor::Update),
+    GridTabs(u64, Vec<session::Tab>),
     Version(Engine, Option<String>),
     Progress(Engine, String),
     Package(Engine, Outcome),
@@ -65,6 +70,8 @@ struct Editor {
     flags: InputBox,
 }
 struct Viewer {
+    grid: Arc<AtomicBool>,
+    from_monitor: bool,
     navigating: bool,
     profile: Profile,
     location: InputBox,
@@ -86,6 +93,7 @@ struct Viewer {
     epoch: u64,
 }
 struct Desk {
+    board: monitor::Board,
     last_tabs: HashMap<String, String>,
     language_menu: Option<Instant>,
     catalog: Catalog,
@@ -172,7 +180,7 @@ impl Desk {
                 Timer::after(Duration::from_millis(35)).await;
                 if this
                     .update_in(cx, |s, w, cx| {
-                        if Instant::now() >= next {
+                        if !s.read_only && Instant::now() >= next {
                             next = Instant::now() + Duration::from_millis(1250);
                             let tx = s.tx.clone();
                             let profiles = s.lib.profiles.clone();
@@ -186,6 +194,8 @@ impl Desk {
                                         let _ = tx.send(Event::Profiles(profiles, latest));
                                     }
                                     let _ = tx.send(Event::Scan(cli, other));
+                                } else if !ipc::available() {
+                                    let _ = tx.send(Event::ServerDown);
                                 }
                             });
                         }
@@ -195,6 +205,7 @@ impl Desk {
                         while let Ok(ev) = s.rx.try_recv() {
                             s.handle(ev, w, cx);
                         }
+                        s.tick_board(w);
                         if !s.read_only
                             && s.notice
                                 .as_ref()
@@ -214,6 +225,7 @@ impl Desk {
         let base_focus = cx.focus_handle();
         base_focus.focus(w);
         Self {
+            board: Default::default(),
             last_tabs: HashMap::new(),
             language_menu: None,
             catalog: Catalog::new(w, cx),
@@ -274,6 +286,10 @@ impl Desk {
         self.lib.language = language;
         language.activate();
         gpui_component::set_locale(language.code());
+        self.notice = None;
+        if self.read_only || ipc::apply(Request::Language(self.lib.language)).is_err() {
+            self.warn(l::language_failed());
+        }
         let mut hint = |input: &InputBox, label: &'static str| {
             input.update(cx, |field, cx| field.set_placeholder(label, w, cx));
         };
@@ -292,14 +308,30 @@ impl Desk {
             item.refresh(engine);
             hint(&item.options, l::defaults_hint());
         }
-        self.notice = None;
-        if self.read_only || ipc::apply(Request::Language(self.lib.language)).is_err() {
-            self.warn(l::language_failed());
-        }
         cx.notify();
     }
     fn handle(&mut self, ev: Event, w: &mut Window, cx: &mut Cx) {
         match ev {
+            Event::ServerDown => {
+                if self.read_only {
+                    return;
+                }
+                self.read_only = true;
+                self.home(w);
+                self.active.clear();
+                self.warn(l::service_down());
+            }
+            Event::Board(update) => self.board.update(update, w),
+            Event::GridTabs(epoch, tabs) => {
+                if let Some(v) = self
+                    .viewer
+                    .as_mut()
+                    .filter(|v| v.epoch == epoch && v.grid())
+                {
+                    v.index = monitor::selected(&tabs);
+                    v.tabs = tabs;
+                }
+            }
             Event::Version(e, v) => {
                 let item = &mut self.catalog.items[e.index()];
                 item.checking = false;
@@ -352,6 +384,12 @@ impl Desk {
                         found.push(p.clone());
                     }
                 }
+                self.board
+                    .external
+                    .retain(|k| cli.iter().any(|p| p.key() == *k));
+                for p in &mut cli {
+                    p.tab_grid = self.board.external.contains(&p.key());
+                }
                 found.extend(cli);
                 if found == self.active {
                     return;
@@ -391,6 +429,7 @@ impl Desk {
                             self.active.push(p.clone())
                         }
                         if !self.catalog.visible
+                            && !self.board.visible
                             && p.mode == Mode::Inside
                             && self.editor.is_none()
                             && self.viewer.is_none()
@@ -445,13 +484,21 @@ impl Desk {
                 }
             }
             Event::Image(epoch, im, blur, url, tabs, index) => {
-                let Some(v) = self.viewer.as_mut().filter(|v| v.epoch == epoch) else {
+                let Some(v) = self
+                    .viewer
+                    .as_mut()
+                    .filter(|v| v.epoch == epoch && !v.grid())
+                else {
                     return;
                 };
                 if blur.is_some() {
+                    if let Some(old) = v.blur.take() {
+                        let _ = w.drop_image(old);
+                    }
                     v.loaded = Instant::now();
                     v.blur = blur;
                 }
+                let first_frame = v.frame.is_none();
                 if let Some(old) = v.frame.replace(im) {
                     let _ = w.drop_image(old);
                 }
@@ -469,7 +516,7 @@ impl Desk {
                     });
                     v.url = url;
                 }
-                if v.tabs.len() != tabs.len() || v.index != index {
+                if first_frame || v.tabs.len() != tabs.len() || v.index != index {
                     let width = f32::from(v.strip.bounds().size.width);
                     let offset = -f32::from(v.strip.offset().x);
                     let x = index as f32 * 172.;
@@ -493,6 +540,8 @@ impl Desk {
     }
     fn home(&mut self, w: &mut Window) {
         self.catalog.visible = false;
+        self.board.visible = false;
+        self.board.clear(w);
         self.base_focus.focus(w);
         if let Some(v) = self.viewer.take() {
             if let Some(owner) = v.tabs.get(v.index).and_then(|t| t.tab.as_ref()) {
@@ -592,6 +641,9 @@ impl Desk {
         }
     }
     fn start(&mut self, p: Profile) {
+        if !ipc::available() {
+            return self.warn(l::service_down());
+        }
         if self.catalog.item(p.engine).job.is_some() {
             return self.warn(l::installing());
         }
@@ -630,6 +682,10 @@ impl Desk {
     }
     fn tab_command(&mut self, action: &'static str, index: usize, w: &mut Window, cx: &mut Cx) {
         let Some(v) = &mut self.viewer else { return };
+        if v.grid() && matches!(action, "new_tab" | "switch" | "reopen") {
+            v.grid.store(false, Ordering::Relaxed);
+            self.transition = Instant::now();
+        }
         let mut params = json!({});
         match action {
             "new_tab" => {
@@ -704,7 +760,10 @@ impl Desk {
         focus.focus(w);
         let pointer = Arc::new(std::sync::Mutex::new(None));
         let remembered = self.last_tabs.get(&p.key()).cloned();
+        let grid = Arc::new(AtomicBool::new(p.tab_grid));
         self.viewer = Some(Viewer {
+            grid: grid.clone(),
+            from_monitor: false,
             navigating: false,
             profile: p.clone(),
             location,
@@ -800,6 +859,31 @@ impl Desk {
                             }
                         }
                         if Instant::now() < deadline {
+                            continue;
+                        }
+                        if grid.load(Ordering::Relaxed) {
+                            initial = true;
+                            match ipc::call::<Vec<session::Tab>>(Request::Tabs(
+                                p.clone(),
+                                tab.clone(),
+                            )) {
+                                Ok(tabs) => {
+                                    tab = tabs
+                                        .get(monitor::selected(&tabs))
+                                        .and_then(|t| t.tab.clone());
+                                    failed = false;
+                                    let _ = tx.send(Event::GridTabs(epoch, tabs));
+                                }
+                                Err(e) => {
+                                    if !failed {
+                                        let _ = tx.send(Event::PreviewError(epoch, e.to_string()));
+                                    }
+                                    failed = true;
+                                    let _ = tx.send(Event::GridTabs(epoch, vec![]));
+                                }
+                            }
+                            deadline = Instant::now()
+                                + Duration::from_millis(if failed { 950 } else { 395 });
                             continue;
                         }
                         match ipc::frame(&p, &tab) {

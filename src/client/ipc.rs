@@ -24,6 +24,10 @@ struct Connection {
     pending: Pending,
     sequence: AtomicU64,
 }
+static ONLINE: AtomicBool = AtomicBool::new(false);
+pub fn available() -> bool {
+    ONLINE.load(Ordering::Acquire)
+}
 static SERVICE: OnceLock<Connection> = OnceLock::new();
 
 fn executable() -> Command {
@@ -50,6 +54,7 @@ pub fn connect() -> Result<Library> {
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     let pending = Pending::default();
     let waiters = pending.clone();
+    ONLINE.store(true, Ordering::Release);
     thread::spawn(move || {
         while let Ok(reply) = protocol::read::<Reply>(&mut reader) {
             let (id, result) = match reply {
@@ -76,6 +81,7 @@ pub fn connect() -> Result<Library> {
                 let _ = sender.send(Message::Done(result));
             }
         }
+        ONLINE.store(false, Ordering::Release);
         waiters.lock().unwrap().clear();
         drop(reader);
         let _ = child.wait();
@@ -91,6 +97,9 @@ pub fn connect() -> Result<Library> {
     call(Request::Load)
 }
 fn exchange(req: Request, mut step: impl FnMut(String)) -> Result<Payload> {
+    if !available() {
+        bail!(l::service_down());
+    }
     let service = SERVICE.get().context(l::service_down())?;
     let id = service.sequence.fetch_add(1, Ordering::Relaxed);
     let timeout = Duration::from_secs(match &req {
@@ -166,10 +175,8 @@ pub fn frame(p: &Profile, tab: &Option<String>) -> Result<Frame> {
         index,
     })
 }
-pub fn thumbnail(p: Profile, tab: String) -> Result<Texture> {
-    Ok(texture(
-        exchange(Request::Thumbnail(p, tab), |_| {})?
-            .1
-            .context(l::no_image())?,
-    ))
+pub fn thumbnail(p: Profile, tab: String) -> Result<::image::RgbaImage> {
+    exchange(Request::Thumbnail(p, tab), |_| {})?
+        .1
+        .context(l::no_image())
 }
