@@ -169,6 +169,7 @@ impl Desk {
         // Discard the old event queue and the old server's view state together.
         self.home(w);
         self.board = Default::default();
+        self.cursors = Default::default();
         self.last_tabs.clear();
         self.active.clear();
         self.pending.clear();

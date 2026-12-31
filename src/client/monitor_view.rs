@@ -131,6 +131,7 @@ impl Desk {
             .as_ref()
             .and_then(|tab| self.board.tiles.get(&(p.key(), tab.clone())));
         let image = tile.and_then(|tile| tile.image.as_ref());
+        let pilot = self.cursors.get(p, t.tab.as_deref());
         let failed = tile.is_some_and(|tile| tile.failed);
         let fg = if t.active { c.accent } else { c.muted };
         let host = url::Url::parse(&t.url)
@@ -183,6 +184,9 @@ impl Desk {
                         .opacity(1. - progress),
                 );
             }
+            if let Some(a) = pilot {
+                preview = preview.child(a.overlay(im, mini));
+            }
         } else if failed || t.tab.is_none() {
             let reason = if failed {
                 l::unavailable_preview()
@@ -201,14 +205,19 @@ impl Desk {
             .min_h_0()
             .bg(c.card)
             .border_1()
-            .border_color(if t.active {
+            .border_color(if let Some(a) = pilot {
+                a.color()
+            } else if t.active {
                 shade(c.accent, 0.65)
             } else {
                 c.line
             })
             .overflow_hidden()
             .rounded(px(if mini { 8. } else { 12. }))
-            .p(px(if mini { 1. } else { 4. }));
+            .p(px(if mini { 1. } else { 4. }))
+            .when(pilot.is_some(), |d| {
+                d.border_2().p(px(if mini { 0. } else { 3. }))
+            });
         let status = if failed {
             c.red
         } else if image.is_some() {

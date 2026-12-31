@@ -91,6 +91,30 @@ async def serve(ctx):
         pages = ctx.pages
         if action == "tabs":
             return {"tabs":await asyncio.gather(*(tab_info(q,i) for i,q in enumerate(pages)))}
+        if action == "agent_new":
+            q = await ctx.new_page()
+            await resize(q)
+            return {"tab":str(id(q))}
+        if action == "agent":
+            q = next(q for q in pages if str(id(q))==p["tab"])
+            op, a = p["op"], p["args"]
+            if op=="inspect":
+                return await q.evaluate(cfg["inspect"])
+            if op=="move":
+                await q.mouse.move(a["x"],a["y"],steps=7)
+            elif op=="click":
+                await q.mouse.click(a["x"],a["y"])
+            elif op=="press":
+                await q.keyboard.press(a["key"])
+            elif op=="type":
+                await q.keyboard.type(a["text"],delay=35)
+            elif op=="scroll":
+                await q.mouse.wheel(0,a["amount"]*(-1 if a["direction"]=="up" else 1))
+            elif op=="open":
+                await q.goto(a["url"],wait_until="domcontentloaded",timeout=18000)
+            else:
+                raise ValueError()
+            return {"tab":str(id(q))}
         if action == "new_tab":
             page = await ctx.new_page()
             await resize(page)

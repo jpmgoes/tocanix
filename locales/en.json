@@ -346,5 +346,6 @@
   "ssh_failed": "Server unavailable. Check the SSH key, known host, executable path and version.",
   "server_version": "The server must run version {}.",
   "server_current": "Connected to {}",
-  "server_offline": "Disconnected"
+  "server_offline": "Disconnected",
+  "agent_usage": "Use agent PROFILE tabs | new or agent PROFILE TAB NAME COLOR ACTION [arguments]. Available actions: inspect, open, move, click, type, press, scroll, release."
 }

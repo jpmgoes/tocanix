@@ -1,4 +1,34 @@
 pub mod protocol;
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AgentEvent {
+    pub profile: String,
+    pub tab: String,
+    pub name: String,
+    pub color: u32,
+    pub point: Option<[f32; 2]>,
+    pub action: String,
+}
+impl AgentEvent {
+    pub fn valid(&self) -> bool {
+        self.profile.len() <= 120
+            && !self.tab.is_empty()
+            && self.tab.len() <= 160
+            && !self.name.trim().is_empty()
+            && self.name.chars().count() <= 24
+            && self
+                .name
+                .chars()
+                .all(|c| c.is_alphanumeric() || " _-.".contains(c))
+            && self.color <= 0xffffff
+            && self
+                .point
+                .is_none_or(|v| v.into_iter().all(|n| (0.0..=1.0).contains(&n)))
+            && matches!(
+                self.action.as_str(),
+                "move" | "click" | "type" | "scroll" | "press" | "open" | "release" | "inspect"
+            )
+    }
+}
 use crate::locale as l;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};

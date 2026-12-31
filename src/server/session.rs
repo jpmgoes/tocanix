@@ -490,7 +490,7 @@ pub fn start(p: &Profile) -> Result<()> {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()?;
-        let config = json!({"install":install.dir,"options":options,"socket":socket,"dir":dir,"engine":p.engine,"mode":p.mode,"proxy":effective_proxy});
+        let config = json!({"inspect":include_str!("inspect.js"),"install":install.dir,"options":options,"socket":socket,"dir":dir,"engine":p.engine,"mode":p.mode,"proxy":effective_proxy});
         child
             .stdin
             .take()
@@ -544,6 +544,9 @@ pub fn navigate(p: &Profile, url: &str) -> Result<()> {
 }
 pub fn rpc(p: &Profile, action: &str, params: Value) -> Result<Value> {
     request(p, action, params, None)
+}
+pub fn query(p: &Profile, action: &str, params: Value, tab: &str) -> Result<Value> {
+    request(p, action, params, Some(tab))
 }
 fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Result<Value> {
     let trace = (!matches!(action, "tabs" | "screenshot" | "mouse_move" | "eval")).then(|| {

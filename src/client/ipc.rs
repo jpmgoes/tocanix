@@ -20,6 +20,7 @@ enum Message {
 }
 type Pending = Arc<Mutex<HashMap<u64, Sender<Message>>>>;
 pub struct Connection {
+    events: Mutex<std::collections::VecDeque<session::AgentEvent>>,
     online: AtomicBool,
     input: Mutex<ChildStdin>,
     pending: Pending,
@@ -43,6 +44,11 @@ pub fn worker(job: impl FnOnce() + Send + 'static) {
         });
         job()
     });
+}
+pub fn events() -> Vec<session::AgentEvent> {
+    current()
+        .map(|conn| conn.events.lock().unwrap().drain(..).collect())
+        .unwrap_or_default()
 }
 pub fn available() -> bool {
     current().is_some_and(|c| c.online.load(Ordering::Acquire))
@@ -98,6 +104,7 @@ pub fn open(target: &server::Endpoint) -> Result<(Arc<Connection>, Library)> {
     let pending = Pending::default();
     let waiters = pending.clone();
     let service = Arc::new(Connection {
+        events: Mutex::default(),
         online: AtomicBool::new(true),
         input,
         pending,
@@ -107,6 +114,18 @@ pub fn open(target: &server::Endpoint) -> Result<(Arc<Connection>, Library)> {
     thread::spawn(move || {
         while let Ok(reply) = protocol::read::<Reply>(&mut reader) {
             let (id, result) = match reply {
+                Reply::Agent(event) => {
+                    if event.valid()
+                        && let Some(conn) = reader_service.upgrade()
+                    {
+                        let mut queue = conn.events.lock().unwrap();
+                        if queue.len() >= 256 {
+                            queue.pop_front();
+                        }
+                        queue.push_back(event);
+                    }
+                    continue;
+                }
                 Reply::Log(row) => {
                     if reader_service
                         .upgrade()

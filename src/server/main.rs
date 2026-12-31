@@ -1,4 +1,5 @@
 //! Local service, also the standalone CLI. Only --stdio starts the IPC loop.
+mod agents;
 mod cli;
 use anyhow::{Context, Result, ensure};
 use camoufox_app::{
@@ -186,6 +187,7 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
     Ok(())
 }
 fn serve() {
+    let _listener = agents::listen().ok();
     let logs = activity::listen();
     thread::spawn(move || {
         for mut row in logs {

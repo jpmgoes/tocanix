@@ -37,6 +37,9 @@ fn command(args: &[String]) -> Result<Value> {
     let [group, action, args @ ..] = args else {
         bail!(l::cli_usage())
     };
+    if group == "agent" {
+        return super::agents::run(action, args);
+    }
     ensure!(group == "profile", l::cli_usage());
     if action == "list" {
         ensure!(args.is_empty(), l::cli_usage());
@@ -124,6 +127,7 @@ pub fn run(args: &[String]) {
     match args {
         [flag] if flag == "--version" || flag == "-V" => println!("{}", env!("CARGO_PKG_VERSION")),
         [.., flag] if flag == "--help" || flag == "-h" => {
+            println!("{}", l::agent_usage());
             println!(
                 "{}\n\ncamoufox-app profile list\ncamoufox-app profile create --name \"{}\" --color '#29B3A3'\n\n{}\n  --engine {}\n  --mode {}\n  --layout tabs | grid\n  --color '#RRGGBB'\n  --url https://example.org\n  --tags \"Lab,QA\"\n  --group Lab\n  --note QA\n  --proxy socks5://127.0.0.1:1080 | http://… | https://… | pending\n  --flags '--locale pt-BR'",
                 l::cli_help(),

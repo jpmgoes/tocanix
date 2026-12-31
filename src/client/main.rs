@@ -2,6 +2,7 @@ use camoufox_app::locale as l;
 mod catalog;
 mod connection;
 use connection::Protocol;
+mod cursors;
 mod ipc;
 mod monitor;
 mod server;
@@ -100,6 +101,7 @@ struct Viewer {
     epoch: u64,
 }
 struct Desk {
+    cursors: cursors::Cursors,
     servers: server::Servers,
     board: monitor::Board,
     last_tabs: HashMap<String, String>,
@@ -214,6 +216,9 @@ impl Desk {
                                 }
                             });
                         }
+                        if s.cursors.update(&s.active) {
+                            cx.notify();
+                        }
                         if s.logs.update() {
                             cx.notify();
                         }
@@ -242,6 +247,7 @@ impl Desk {
         Self {
             servers: server::Servers::new(endpoint, read_only, w, cx),
             board: Default::default(),
+            cursors: Default::default(),
             last_tabs: HashMap::new(),
             language_menu: None,
             catalog: Catalog::new(w, cx),
@@ -429,6 +435,7 @@ impl Desk {
                 }
                 for p in &self.active {
                     if !found.iter().any(|q| p.key() == q.key()) {
+                        self.cursors.forget(&p.key());
                         activity::note(Some(p), activity::provider(p), l::disconnected());
                     }
                 }
@@ -467,6 +474,7 @@ impl Desk {
                 } else {
                     self.play(Cue::Close);
                     self.active.retain(|p| p.key() != key);
+                    self.cursors.forget(&key);
                     if self.viewer.as_ref().is_some_and(|v| v.profile.key() == key) {
                         self.home(w);
                     }

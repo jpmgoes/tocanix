@@ -346,5 +346,6 @@
   "ssh_failed": "Servidor indisponível. Confira a chave SSH, o host conhecido, o caminho e a versão.",
   "server_version": "O servidor precisa estar na versão {}.",
   "server_current": "Conectado a {}",
-  "server_offline": "Desconectado"
+  "server_offline": "Desconectado",
+  "agent_usage": "Use agent PERFIL tabs | new ou agent PERFIL ABA NOME COR AÇÃO [argumentos]. Ações disponíveis: inspect, open, move, click, type, press, scroll, release."
 }

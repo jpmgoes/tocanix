@@ -89,6 +89,23 @@ async function main() {
       case 'tabs': return {tabs:await Promise.all(pages.map(async(q,index) => ({
         index,tab:id(q),active:q===page,url:q.url(),title:await q.title().catch(()=>'')
       })))};
+      case 'agent_new': return {tab:id(await ctx.newPage())};
+      case 'agent': {
+        const q=pages.find(q=>id(q)===p.tab);
+        if(!q) throw Error('tab_closed');
+        const a=p.args;
+        switch(p.op) {
+          case 'inspect': return await q.evaluate(cfg.inspect);
+          case 'move': await q.mouse.move(a.x,a.y,{steps:7});break;
+          case 'click': await q.mouse.click(a.x,a.y);break;
+          case 'press': await q.keyboard.press(a.key);break;
+          case 'type': await q.keyboard.type(a.text,{delay:35});break;
+          case 'scroll': await q.mouse.wheel(0,a.direction==='up'?-a.amount:a.amount);break;
+          case 'open': await q.goto(a.url,nav);break;
+          default: throw Error('unknown_action');
+        }
+        return {tab:id(q)};
+      }
       case 'new_tab': {
         page=await ctx.newPage();
         if (cfg.engine !== 'Obscura') await page.bringToFront();

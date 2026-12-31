@@ -46,6 +46,7 @@ pub enum Request {
 
 #[derive(Serialize, Deserialize)]
 pub enum Reply {
+    Agent(AgentEvent),
     Log(Entry),
     Step(u64, String),
     Failure(u64, String),

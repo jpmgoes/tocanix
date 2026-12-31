@@ -14,6 +14,7 @@ struct Service {
     reader: BufReader<ChildStdout>,
     dir: PathBuf,
     logs: usize,
+    agents: Vec<AgentEvent>,
 }
 impl Service {
     fn new() -> Self {
@@ -31,6 +32,7 @@ impl Service {
             reader,
             dir,
             logs: 0,
+            agents: vec![],
         }
     }
     fn call(&mut self, request: Request) -> (Value, Option<image::RgbaImage>) {
@@ -38,6 +40,7 @@ impl Service {
         loop {
             match protocol::read(&mut self.reader).unwrap() {
                 Reply::Log(_) => self.logs += 1,
+                Reply::Agent(e) => self.agents.push(e),
                 Reply::Data(1, value) => return (value, None),
                 Reply::Image(1, value, w, h) => {
                     return (
@@ -151,6 +154,27 @@ fn independent_thumbnails_do_not_change_selection() {
                 .tab
                 .clone()
                 .unwrap();
+            let agent = |tab: &str, action: &[&str]| {
+                Command::new(env!("CARGO_BIN_EXE_camoufox-server"))
+                    .env("CAMOUFOX_APP_HOME", &s.dir)
+                    .args(["agent", &p.id, tab, "Luna", "#BC70FF"])
+                    .args(action)
+                    .output()
+                    .unwrap()
+            };
+            let moved = agent(&first, &["move", "40", "60"]);
+            assert!(moved.status.success(), "{engine:?} {:?}", moved.stderr);
+            let info = agent(&second, &["inspect"]);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&info.stdout).unwrap()["title"],
+                "blue"
+            );
+            assert!(
+                !agent("missing-tab", &["click", "20", "30"])
+                    .status
+                    .success()
+            );
+            assert!(!agent(&first, &["click", "99999", "30"]).status.success());
             for (name, channel) in [(&first, 0), (&second, 2)] {
                 let im = s
                     .call(Request::Thumbnail(p.clone(), name.clone(), channel == 0))
@@ -174,6 +198,14 @@ fn independent_thumbnails_do_not_change_selection() {
                 Some(&second)
             );
             assert!(s.logs > 0);
+            assert_eq!(s.agents.len(), 1);
+            let event = s.agents.pop().unwrap();
+            assert_eq!(event.profile, p.key());
+            assert_eq!(event.tab, first);
+            assert_eq!(event.name, "Luna");
+            assert_eq!(event.action, "move");
+            assert_eq!(event.color, 0xbc70ff);
+            assert!(event.point.unwrap().iter().all(|n| *n > 0.0 && *n < 1.0));
         }));
         s.call(Request::Stop(p));
         if let Err(e) = result {

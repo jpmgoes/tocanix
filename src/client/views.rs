@@ -1630,6 +1630,7 @@ impl Desk {
         for tab in &v.tabs {
             let idx = tab.index;
             let on = idx == v.index;
+            let agent = self.cursors.get(&v.profile, tab.tab.as_deref());
             let hint = tab.caption();
             let caption = hint.clone();
             let fg = if on { c.accent } else { c.muted };
@@ -1641,7 +1642,11 @@ impl Desk {
                     .rounded(px(10.))
                     .px(px(3.))
                     .border_1()
-                    .border_color(if on { shade(c.accent, 0.4) } else { c.line })
+                    .border_color(agent.map(|a| a.color()).unwrap_or(if on {
+                        shade(c.accent, 0.4)
+                    } else {
+                        c.line
+                    }))
                     .bg(if on { c.tint } else { c.card })
                     .child(
                         button(format!("tab-{idx}"), c, cx, move |s, w, cx| {
@@ -1860,6 +1865,15 @@ impl Desk {
                         .opacity(1. - progress),
                 );
             }
+            if let Some(pilot) = self.cursors.get(
+                &v.profile,
+                v.tabs.get(v.index).and_then(|t| t.tab.as_deref()),
+            ) {
+                view = view
+                    .child(pilot.overlay(im, false))
+                    .border_2()
+                    .border_color(pilot.color());
+            }
         } else {
             view = view.gap_2().child(busy("connecting", c)).child(label(
                 l::connecting(),
@@ -1895,6 +1909,7 @@ impl Render for Desk {
                 .tiles
                 .values()
                 .any(|t| t.arrived.is_some_and(|at| ease(at) < 1.))
+            || self.cursors.moving()
             || cx.global::<Motion>().moving()
             || (self.catalog.visible && ease(self.catalog.changed) < 1.)
             || self.sound_at.is_some_and(|at| ease(at) < 1.)
