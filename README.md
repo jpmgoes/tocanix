@@ -4,7 +4,7 @@
 
 Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma página no Camoufox dentro do app e deixar um teste no Firefox em segundo plano. Cada perfil tem sua própria pasta de dados, página inicial, modo de abertura e configuração de proxy.
 
-[Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [Monitor](#monitor-de-perfis) · [CLI para agentes](#cli-para-agentes) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
+[Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [Monitor](#monitor-de-perfis) · [CLI para agentes](#cli-para-agentes) · [Servidor](#servidor-local-ou-vps) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
 
 ![Biblioteca de perfis do Camoufox App](Previa.png)
 
@@ -81,13 +81,21 @@ Abra **Monitor** na barra lateral com **⇧⌘M**. Cada perfil em execução tem
 
 No navegador integrado, use os dois ícones ao lado de **+** ou **⌘G** para alternar entre a faixa de abas e a grade. O app salva a escolha imediatamente. Abrir uma miniatura é uma ação temporária e mantém o padrão do perfil. As capturas se renovam enquanto a grade está aberta. A frequência varia com a quantidade de páginas e o tempo de captura do provedor. Veja os [detalhes e limites](docs/guia.md#monitor-e-grade-de-abas).
 
+### Acompanhar agentes
+
+Cada agente pode controlar uma aba pelo CLI do projeto e escolher seu nome e sua cor. O Monitor mostra o cursor em movimento, um pulso no clique e uma borda ao redor da página. Para ver três agentes no mesmo perfil, escolha a grade e dê a cada agente um identificador de aba diferente.
+
+![Seis cursores no Monitor, três no Camoufox e três no Firefox](docs/Agentes.png)
+
+No teste da imagem, seis agentes inspecionaram suas abas, clicaram no campo e escolheram dois temas cada um. Um script executou as seis sequências de busca em paralelo. Os títulos de destino confirmaram as 12 pesquisas na Wikipédia.
+
 ## CLI para agentes
 
 O executável do projeto permite cadastrar perfis persistentes sem abrir o navegador. Execute na raiz do projeto, com o mesmo usuário do macOS que usa o aplicativo.
 
 ```sh
 ./camoufox-app profile create --name "Pesquisa IA" --engine camoufox \
-  --mode inside --layout grid --color '#7254FF' --group "Pesquisa"
+  --mode inside --layout grid --color '#7254FF' --tags "Pesquisa,QA"
 ./camoufox-app profile list
 ./camoufox-app --help
 ```
@@ -99,6 +107,22 @@ Use `--proxy socks5://127.0.0.1:1080` para um servidor SOCKS5 ativo nessa porta.
 No editor, escolha uma das seis cores ou clique na paleta ao lado das amostras para ajustar a cor da raposa e inserir um código HEX.
 
 ![Editor de cor em uma biblioteca de demonstração](docs/Cor.png)
+
+Para dirigir uma sessão, abra o perfil criado e copie o campo `id` de `profile list`. Substitua os valores de exemplo e use o campo `tab` de `tabs`, que pode diferir da posição visual da aba.
+
+```sh
+perfil='cf-0123456789abcdef'
+./camoufox-app agent "$perfil" tabs
+aba='1'
+./camoufox-app agent "$perfil" "$aba" Luna '#BC70FF' inspect
+./camoufox-app agent "$perfil" "$aba" Luna '#BC70FF' move 120 80
+```
+
+Veja [como abrir abas, clicar, digitar e liberar o cursor](docs/guia.md#controle-por-aba). Em **Novo perfil** e **Editar perfil**, o campo [Tags](docs/guia.md#tags) aceita várias etiquetas separadas por vírgula. A busca da biblioteca também encontra essas etiquetas.
+
+## Servidor local ou VPS
+
+O padrão é **Local**. Em **Servidor → VPS · SSH**, informe um destino SSH confiável e o caminho do `camoufox-server` da mesma versão. Clique em **Testar** e depois em **Conectar**. Cada destino tem sua própria biblioteca e executa os navegadores na máquina escolhida. Use `./camoufox-app --remote profile list` para consultar a VPS selecionada. [Preparar a VPS e voltar ao modo local](docs/guia.md#servidor-local-ou-vps).
 
 ## Provedores
 
@@ -114,7 +138,7 @@ Um **provedor** é a integração que inicia e controla o navegador. O Camoufox 
 | [CloakBrowser](https://github.com/CloakHQ/CloakBrowser) | Chromium | Sim | Sim | Baixa o navegador na primeira abertura autorizada |
 | [Skyvern](https://github.com/Skyvern-AI/skyvern) | Chrome | Sim | Não | Permite selecionar um subperfil |
 
-A tabela descreve o que os adaptadores deste app oferecem. As integrações com ferramentas de IA usam os navegadores locais. O app não executa agentes nem contrata sessões na nuvem.
+A tabela descreve o que os adaptadores deste app oferecem. Os navegadores rodam no servidor selecionado. O agente é um processo externo que chama o CLI do projeto. O app não inclui um modelo de IA.
 
 Passe o ponteiro sobre o **ⓘ** à direita de um provedor no editor de perfis ou no catálogo. A dica explica quando usar aquela integração. Os [ícones dos projetos](assets/providers/README.md) ficam disponíveis offline.
 
@@ -149,21 +173,21 @@ O [guia de uso](docs/guia.md) detalha os atalhos, a restauração de instalaçõ
 
 ## Arquitetura
 
-O pacote contém dois executáveis. O **cliente** abre a janela GPUI e inicia o **servidor local** como processo filho. Somente o servidor grava a biblioteca, gerencia os provedores, testa proxies e conversa com os navegadores. A interface também encaminha comandos de terminal ao executável do servidor.
+O pacote contém dois executáveis. O **cliente** abre a janela GPUI e inicia o **servidor Rust** localmente ou por SSH. Somente o servidor grava a biblioteca, gerencia os provedores, testa proxies e conversa com os navegadores. A interface também encaminha comandos de terminal ao executável do servidor.
 
 ```mermaid
 flowchart LR
-    A[Cliente GPUI] <-->|stdin e stdout| B[Servidor Rust]
-    C[CLI de perfis] --> B
-    B --> D[Biblioteca local]
+    A[Cliente GPUI] <-->|processo local ou SSH| B[Servidor Rust]
+    C[CLI de perfis e agentes] --> B
+    B --> D[Biblioteca do servidor]
     B --> E[Instaladores]
     B <-->|Sockets Unix| F[Camoufox CLI e adaptadores]
     F --> G[Navegadores]
 ```
 
-A comunicação cliente-servidor usa canais privados do processo no mesmo Mac. O protocolo identifica cada pedido e intercala respostas, progresso de instalação e logs. Para imagens, o cabeçalho JSON informa as dimensões e é seguido pelos bytes RGBA. O servidor encerra ao receber o fim do canal. Os processos de navegador podem continuar ativos e ser redescobertos ao reabrir o app.
+O protocolo identifica cada pedido e intercala respostas, progresso de instalação, movimentos de agentes e logs. As imagens seguem o cabeçalho JSON em RGBA no modo local e em JPEG pelo SSH. O servidor encerra ao receber o fim do canal. Os processos de navegador podem continuar ativos e ser redescobertos ao reabrir o app.
 
-Para compilar cada parte separadamente, execute na raiz do projeto. A interface precisa encontrar o servidor na mesma pasta ao iniciar.
+Para compilar cada parte separadamente, execute na raiz do projeto. No modo local, a interface procura o servidor na mesma pasta.
 
 ```sh
 cargo build --locked --no-default-features --features server --bin camoufox-server
@@ -176,6 +200,8 @@ cargo build --locked --no-default-features --features desktop --bin camoufox-app
 | --- | --- |
 | [Cliente](src/client/main.rs) e [telas](src/client/views.rs) | Janela GPUI, biblioteca, editor, navegação e atalhos |
 | [Monitor](src/client/monitor.rs) e [grades](src/client/monitor_view.rs) | Agenda de atualização, imagens em memória e disposição das miniaturas |
+| [Agentes](src/server/agents.rs) e [cursores](src/client/cursors.rs) | Roteamento por aba e desenho sobre as prévias |
+| [Servidor selecionado](src/client/server.rs) | Destino SSH, autenticação externa e troca de biblioteca |
 | [Cliente IPC](src/client/ipc.rs) e [servidor](src/server/main.rs) | Conexão, comandos, respostas e limites de concorrência |
 | [Tipos compartilhados](src/shared/mod.rs) e [protocolo](src/shared/protocol.rs) | Perfis, abas, opções e mensagens |
 | [CLI](src/server/cli.rs) e [sessões](src/server/session.rs) | Biblioteca, descoberta, verificação de proxy e captura de páginas |
@@ -205,7 +231,9 @@ CAMOUFOX_APP_HOME="$(mktemp -d /tmp/cf-test.XXXXXX)" \
   cargo test --locked -- --include-ignored --test-threads=1
 ```
 
-[tests/service.rs](tests/service.rs) inicia o servidor real, confere a persistência da grade e verifica capturas distintas de duas páginas locais sem trocar a seleção.
+[tests/service.rs](tests/service.rs) inicia o servidor real, confere a persistência da grade e verifica capturas distintas de duas páginas locais sem trocar a seleção. Também valida o identificador, a cor e a posição do cursor e recusa ações fora da página ou em abas inexistentes.
+
+Para testar o transporte SSH no próprio Mac, rode `cargo build --locked --bins` e `uv run --python 3.12 --with asyncssh python tests/ssh_loopback.py`. O [teste SSH](tests/ssh_loopback.py) cria chaves temporárias, inicia um serviço restrito ao endereço de loopback, abre uma aba no Chrome de teste e confere se o servidor entrega o cursor do agente e a miniatura JPEG.
 
 [tests/browser.rs](tests/browser.rs) testa as flags e o ciclo de vida das abas. O teste de interação serve uma página local para conferir cliques, cursores e histórico ao alternar entre abas no Camoufox, Chrome e Firefox.
 

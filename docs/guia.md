@@ -39,6 +39,14 @@ Cada combinação de perfil e navegador tem sua própria pasta. Ao mudar de nave
 | Janela | Inicia com a janela nativa do navegador. É o modo recomendado para vídeo, arrastar e soltar, extensões, diálogos do sistema e digitação mais intensa. |
 | Headless | Executa em segundo plano. **Acessar** conecta o painel interativo sem reiniciar o navegador. |
 
+## Tags
+
+Em **Novo perfil** ou **Editar perfil**, digite uma etiqueta e confirme com **Enter** ou **Adicionar**. Para inserir várias de uma vez, use vírgulas. Remova uma pelo **×** e clique em **Salvar**. A busca encontra os perfis pelas etiquetas. Há espaço para 12 etiquetas de até 48 caracteres. `SPK` e `spk` contam como uma só. A primeira grafia é mantida.
+
+![Campo de tags com Crash, SPK e Pesquisa](Tags.png)
+
+Os grupos antigos aparecem como etiquetas. Para os perfis importados com grupo Crash e nota spk, o editor também apresenta SPK como etiqueta. As demais notas continuam separadas. A leitura mantém os arquivos originais intactos até você salvar uma edição.
+
 ## Perfis pelo terminal
 
 O comando `camoufox-app profile create` cria um registro na biblioteca, mesmo com a janela fechada. O comando `camoufox-cli open` inicia uma sessão do provedor que aparece em **Do terminal** enquanto estiver ativa. Os dois comandos têm finalidades diferentes.
@@ -52,6 +60,7 @@ O script `./camoufox-app` usa o executável de `Camoufox.app` quando presente. S
 | `--mode` | `inside` por padrão, `window` ou `headless`. |
 | `--layout` | `tabs` por padrão ou `grid` para iniciar com as abas em miniatura. |
 | `--color` | Seis dígitos em hexadecimal, por exemplo `'#7254FF'`. Omitir seleciona uma cor da paleta. |
+| `--tags` | Etiquetas separadas por vírgulas, como `"QA,Pesquisa"`. A lista de saída inclui as etiquetas no campo `tags`. |
 | `--group` e `--note` | Grupo e anotação visíveis e pesquisáveis, com até 48 e 240 caracteres. |
 | `--url` | Página inicial HTTP ou HTTPS. O padrão é uma página em branco. |
 | `--proxy` | HTTP, HTTPS, SOCKS5 ou `pending` para bloquear a abertura até a configuração. Omitir permite conexão direta. |
@@ -60,6 +69,64 @@ O script `./camoufox-app` usa o executável de `Camoufox.app` quando presente. S
 `profile list` retorna `profiles` e `profile create` retorna `profile`. Use `id` para identificar o perfil, `running` para verificar a sessão, `layout` para conferir a visualização e `connection` para consultar o protocolo. A resposta omite o endereço do proxy, as notas, as flags e a página inicial. Evite colocar segredos em argumentos ou nomes de perfis. A criação valida a configuração. O teste de conectividade ocorre na abertura.
 
 O app grava as alterações sob bloqueio e substitui o arquivo de forma atômica. O editor aberto conserva o rascunho durante a atualização. Caso outra janela tenha modificado o mesmo perfil, reabra o editor antes de salvar.
+
+## Controle por aba
+
+Abra um perfil salvo em modo **Embutido** ou **Headless** e escolha a grade com **⌘G**. Se a sessão já estava aberta quando você atualizou para a versão 0.10, pare e abra novamente para carregar o adaptador. Execute `./camoufox-app profile list` e localize seu `id` com `running` igual a `true`.
+
+1. Consulte `./camoufox-app agent "$perfil" tabs`. Cada entrada contém `tab`, `index` e `active`. Para abrir uma aba adicional, use `./camoufox-app agent "$perfil" new`. O resultado contém o novo `tab`.
+2. Entregue a cada agente uma aba diferente com identificador preenchido, um nome de até 24 caracteres e uma cor HEX. O identificador vale durante a sessão. Liste novamente após fechar uma aba ou reiniciar o navegador.
+3. Execute as ações no formato `./camoufox-app agent PERFIL ABA NOME COR AÇÃO [argumentos]`. Confira a aba pelo título antes de agir. Para mover o cursor e pesquisar manualmente, substitua os identificadores do exemplo e use o centro do campo retornado por `inspect`.
+
+```sh
+perfil='cf-0123456789abcdef'
+aba='1'
+luna() {
+  ./camoufox-app agent "$perfil" "$aba" Luna '#BC70FF' "$@"
+}
+luna open https://www.wikipedia.org/
+luna inspect
+# Se search devolver [611,491], use essas coordenadas.
+luna move 611 491
+luna click 611 491
+luna type Nebula
+luna press Enter
+luna inspect
+luna scroll 240
+luna release
+```
+
+| Ação | Resultado |
+| --- | --- |
+| `inspect` | Retorna título, largura, altura e `search` com o centro de um campo de busca reconhecido ou `null`. |
+| `open URL` | Navega na aba escolhida após a verificação do proxy. |
+| `move X Y` e `click X Y` | Coordenadas inteiras em pixels da página a partir do canto superior esquerdo. Use as medidas de `inspect`, independentemente do tamanho da miniatura. |
+| `type TEXTO` e `press TECLA` | Digita até 256 caracteres por chamada ou envia uma tecla. A cobertura de caracteres especiais varia por provedor. |
+| `scroll N` | Valor entre −4000 e 4000. Valores negativos sobem a página. |
+| `release` | Remove a identificação do agente da aba e mantém a sessão aberta. |
+
+O marcador acompanha o último agente que agiu em cada aba e some após 30 segundos sem atividade. A identificação é visual e não bloqueia outros usuários. Chamadas diretas ao CLI de terceiros não comunicam o nome e a cor ao app. O canal de cursores transmite posição, ação e identificação, sem gravar o texto digitado. Evite credenciais nos comandos, pois os argumentos podem ficar no histórico do terminal. Use **⌘J** para acompanhar as operações.
+
+## Servidor local ou VPS
+
+![Seleção de servidor e teste de SSH](Servidor.png)
+
+**Local** usa o servidor incluído no aplicativo. Para uma VPS, prepare um usuário dedicado com acesso SSH por chave, verifique a identidade do host no Mac e use o mesmo código do cliente. No servidor, instale Rust, Node.js e as dependências de sistema dos navegadores. Na pasta do projeto, execute os comandos abaixo para preparar o Firefox.
+
+```sh
+npm ci
+npm run firefox
+cargo build --locked --no-default-features --features server --bin camoufox-server
+./target/debug/camoufox-server --version
+```
+
+Mantenha a pasta do projeto e o `node_modules` no servidor. Confira se o Node está no PATH do usuário em uma conexão SSH sem terminal. Em **Servidor → VPS · SSH**, informe `usuario@host` ou um alias do arquivo `~/.ssh/config`. Configure porta personalizada e chave no alias. Use `camoufox-server` se estiver no PATH ou um caminho absoluto sem espaços, como `/opt/camoufox-app/target/debug/camoufox-server`.
+
+**Testar** confere versão e leitura da biblioteca, que pode ser inicializada no primeiro acesso. **Conectar** salva a escolha em `desktop-server.json` no Mac. Para voltar, escolha **Local → Conectar**. A troca mantém as sessões anteriores no servidor de origem. Os perfis, proxies, instalações e dados dos navegadores ficam em cada máquina. O diretório padrão do servidor Linux é `~/.local/share/camoufox-app`.
+
+O app inicia o serviço por SSH com verificação da chave do host e sem pedir senha. Não é necessário abrir uma porta da aplicação. Use uma máquina de confiança, pois ela terá acesso aos dados das sessões remotas. Em uma VPS sem ambiente gráfico, use **Embutido** ou **Headless**. O suporte de cada provedor depende da plataforma e das dependências instaladas. O transporte foi testado em SSH local no macOS. A implantação em uma VPS Linux externa continua pendente de validação.
+
+Por padrão, o terminal opera na biblioteca local mesmo com a interface conectada a uma VPS. Para usar a VPS selecionada, coloque `--remote` antes do comando, como em `./camoufox-app --remote profile list` ou `./camoufox-app --remote agent "$perfil" tabs`. Sem uma VPS selecionada, esses comandos falham.
 
 ## Cores
 
