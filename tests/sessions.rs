@@ -5,7 +5,11 @@ use std::{process::Command, thread, time::Duration};
 #[test]
 fn validation() {
     for s in [
-        "socks5://localhost:9000",
+        "socks4://localhost:9000",
+        "socks5://localhost",
+        "socks5://localhost:0",
+        "socks5://a:b@localhost:1080",
+        "ssh://host:22",
         "https://test:x@host",
         "127.0.0.1",
         "http://test/path",
@@ -165,4 +169,33 @@ fn isolated_and_persistent() {
     assert_eq!(read(&first), "A");
     tx.send(()).unwrap();
     server.join().unwrap();
+}
+
+#[test]
+fn socks5_validates_and_fails_closed() {
+    for scheme in ["socks5", "socks5h"] {
+        let mut p = Profile::new("Test", Engine::Camoufox, Mode::Inside, 0);
+        p.proxy = format!("{scheme}://127.0.0.1:1");
+        p.validate().unwrap();
+        assert!(preflight(&p.proxy).is_err());
+        assert!(start(&p).is_err());
+        assert!(!p.live());
+    }
+}
+#[test]
+#[ignore = "Requires an explicit disposable home and a SOCKS5 proxy"]
+fn socks5_browser() {
+    let Some(proxy) = std::env::var("CAMOUFOX_TEST_SOCKS").ok() else {
+        return;
+    };
+    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    assert!(proxy.starts_with("socks5://"));
+    preflight(&proxy).unwrap();
+    let mut p = Profile::new("Test", Engine::Camoufox, Mode::Inside, 0);
+    p.proxy = proxy;
+    p.url = "https://example.com/".into();
+    let running = Running(p);
+    start(&running.0).unwrap();
+    let screen = frame(&running.0, None).unwrap();
+    assert!(screen.tabs[screen.index].title.contains("Example Domain"));
 }

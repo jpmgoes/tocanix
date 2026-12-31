@@ -30,8 +30,8 @@ fn describe(profile: &Profile) -> Value {
         .0;
     let mode = MODES.iter().find(|(_, m)| *m == profile.mode).unwrap().0;
     // Avoid leaking addresses, flags and proxy details to agent logs.
-    json!({"id":profile.id,"name":profile.name,"engine":engine,"mode":mode,
-        "color":format!("#{:06X}",profile.tone()),"running":profile.live()})
+    json!({"id":profile.id,"name":profile.name,"group":profile.group,"engine":engine,"mode":mode,
+        "color":format!("#{:06X}",profile.tone()),"running":profile.live(),"connection":if profile.proxy_pending{"pending"}else{profile.proxy.split_once("://").map(|v|v.0).unwrap_or("direct")}})
 }
 fn command(args: &[String]) -> Result<Value> {
     let [group, action, args @ ..] = args else {
@@ -60,7 +60,15 @@ fn command(args: &[String]) -> Result<Value> {
         ensure!(
             matches!(
                 key,
-                "--name" | "--engine" | "--mode" | "--url" | "--flags" | "--color" | "--proxy"
+                "--name"
+                    | "--engine"
+                    | "--mode"
+                    | "--url"
+                    | "--flags"
+                    | "--color"
+                    | "--proxy"
+                    | "--group"
+                    | "--note"
             ) && (key == "--flags" || !val.starts_with("--"))
                 && opts.insert(key, val.trim()).is_none(),
             l::cli_option()
@@ -79,7 +87,13 @@ fn command(args: &[String]) -> Result<Value> {
         .1;
     let mut p = Profile::new(get("--name"), engine, mode, 0);
     p.url = session::address(get("--url"))?;
-    p.proxy = get("--proxy").to_owned();
+    p.group = get("--group").into();
+    p.note = get("--note").into();
+    if get("--proxy") == "pending" {
+        p.proxy_pending = true;
+    } else {
+        p.proxy = get("--proxy").to_owned();
+    }
     p.flags = get("--flags").to_owned();
     if let Some(value) = opts.get("--color") {
         p.custom_color = Some(format!("#{:06X}", session::parse_color(value)?));
@@ -99,7 +113,7 @@ pub fn run(args: &[String]) {
         [flag] if flag == "--version" || flag == "-V" => println!("{}", env!("CARGO_PKG_VERSION")),
         [.., flag] if flag == "--help" || flag == "-h" => {
             println!(
-                "{}\n\ncamoufox-app profile list\ncamoufox-app profile create --name \"{}\" --color '#29B3A3'\n\n{}\n  --engine {}\n  --mode {}\n  --color '#RRGGBB'\n  --url https://example.org\n  --proxy http://127.0.0.1:3128\n  --flags '--locale pt-BR'",
+                "{}\n\ncamoufox-app profile list\ncamoufox-app profile create --name \"{}\" --color '#29B3A3'\n\n{}\n  --engine {}\n  --mode {}\n  --color '#RRGGBB'\n  --url https://example.org\n  --group Lab\n  --note QA\n  --proxy socks5://127.0.0.1:1080 | http://… | https://… | pending\n  --flags '--locale pt-BR'",
                 l::cli_help(),
                 l::cli_example(),
                 l::cli_options(),

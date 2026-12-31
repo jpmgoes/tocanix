@@ -595,6 +595,12 @@ impl Desk {
             Err(e) => return self.warn(e.to_string()),
         };
         p.proxy = text(&ed.proxy, cx);
+        if !p.proxy.is_empty() {
+            p.proxy_pending = false;
+        }
+        if p.proxy_pending && run {
+            return self.warn(l::connection_needed());
+        }
         match Library::update(|lib| lib.put(p.clone(), ed.original.as_ref())) {
             Ok(lib) => self.lib.profiles = lib.profiles,
             Err(err) => return self.warn(l::save_failed(err)),

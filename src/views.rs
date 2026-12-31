@@ -799,9 +799,16 @@ impl Desk {
                 1 => self.active(p),
                 2 => p.external,
                 _ => true,
-            }) && format!("{} {} {}", p.name, p.engine.display(), p.id)
-                .to_lowercase()
-                .contains(&query)
+            }) && format!(
+                "{} {} {} {} {}",
+                p.name,
+                p.engine.display(),
+                p.id,
+                p.group,
+                p.note
+            )
+            .to_lowercase()
+            .contains(&query)
         });
         let mut rows = col()
             .id("list")
@@ -872,6 +879,8 @@ impl Desk {
                     button(format!("go-{key}"), c, cx, move |s, w, cx| {
                         if active {
                             s.watch(r.clone(), w, cx)
+                        } else if r.proxy_pending {
+                            s.edit(Some(r.clone()), w, cx);
                         } else {
                             s.start(r.clone())
                         }
@@ -893,7 +902,13 @@ impl Desk {
                         },
                         c.muted,
                         title(
-                            if active { l::access() } else { l::open() },
+                            if active {
+                                l::access()
+                            } else if p.proxy_pending {
+                                l::configure()
+                            } else {
+                                l::open()
+                            },
                             14.,
                             if active { c.accent } else { c.fg },
                         ),
@@ -907,10 +922,16 @@ impl Desk {
             };
             let proxy = if p.external {
                 l::external()
+            } else if p.proxy_pending {
+                l::pending_connection()
             } else if p.proxy.is_empty() {
                 l::direct()
+            } else if p.proxy.starts_with("socks5") {
+                "SOCKS5"
+            } else if p.proxy.starts_with("https:") {
+                "HTTPS"
             } else {
-                l::proxy()
+                "HTTP"
             };
             rows = rows.child(
                 row()
@@ -928,7 +949,24 @@ impl Desk {
                             .flex_1()
                             .min_w_0()
                             .gap(px(3.))
-                            .child(title(p.name.clone(), 16., c.fg).truncate())
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .child(title(p.name.clone(), 16., c.fg).truncate().min_w_0())
+                                    .when(!p.group.is_empty(), |r| {
+                                        r.child(
+                                            badge(&p.group, c).max_w(px(112.)).overflow_hidden(),
+                                        )
+                                    })
+                                    .when(!p.note.is_empty(), |r| {
+                                        r.child(
+                                            label(p.note.clone(), 12., c.muted)
+                                                .truncate()
+                                                .min_w_0(),
+                                        )
+                                    }),
+                            )
                             .child(
                                 row()
                                     .gap_2()
@@ -1239,6 +1277,28 @@ impl Desk {
                     .child(label(desc, 13., c.muted)),
             )
             .child(address_fields)
+            .when(d.proxy_pending && text(&e.proxy, cx).is_empty(), |view| {
+                view.child(
+                    row()
+                        .gap_2()
+                        .child(icon(I::Info, c.accent))
+                        .child(label(l::connection_needed(), 12., c.fg))
+                        .child(spacer())
+                        .child(
+                            button("direct-connection", c, cx, |s, _, _| {
+                                if let Some(ed) = s.editor.as_mut() {
+                                    ed.draft.proxy_pending = false;
+                                }
+                            })
+                            .bg(c.tint)
+                            .child(title(
+                                l::choose_direct(),
+                                12.,
+                                c.accent,
+                            )),
+                        ),
+                )
+            })
             .child(flag_fields)
             .child(
                 row()

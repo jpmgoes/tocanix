@@ -61,10 +61,16 @@ impl Mode {
 pub struct Profile {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
     pub engine: Engine,
     pub mode: Mode,
     pub url: String,
     pub proxy: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proxy_pending: bool,
     pub color: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_color: Option<String>,
@@ -78,11 +84,14 @@ impl Profile {
         Self {
             id: format!("cf-{}", &Uuid::new_v4().simple().to_string()[..16]),
             name: name.into(),
+            group: String::new(),
+            note: String::new(),
             engine,
             mode,
             color,
             custom_color: None,
             proxy: String::new(),
+            proxy_pending: false,
             url: "about:blank".into(),
             flags: String::new(),
             external: false,
@@ -137,6 +146,13 @@ impl Profile {
                 && self.id.len() == 19
                 && self.id[3..].chars().all(|c| c.is_ascii_hexdigit()),
             l::id_invalid()
+        );
+        ensure!(
+            self.group.chars().count() <= 48
+                && self.note.chars().count() <= 240
+                && !self.group.contains(char::is_control)
+                && !self.note.contains(char::is_control),
+            l::metadata_invalid()
         );
         ensure!(self.color < TONES.len(), l::color_invalid());
         if let Some(ref color) = self.custom_color {
@@ -308,19 +324,32 @@ fn proxy_url(s: &str) -> Result<()> {
         return Ok(());
     }
     let u = Url::parse(s).context(l::proxy_format())?;
+    let socks = matches!(u.scheme(), "socks5" | "socks5h");
     ensure!(
-        matches!(u.scheme(), "http" | "https")
+        (matches!(u.scheme(), "http" | "https") || socks)
             && u.has_host()
-            && u.path() == "/"
+            && matches!(u.path(), "" | "/")
             && u.query().is_none()
             && u.fragment().is_none()
             && !s.contains('@')
             && !s.contains('\\')
             && !s.contains(char::is_whitespace)
-            && u.port() != Some(0),
+            && !s.contains(char::is_control)
+            && u.port() != Some(0)
+            && (!socks || u.port().is_some())
+            && s.split_once("://")
+                .is_some_and(|(scheme, host)| scheme == u.scheme()
+                    && !host.starts_with('/')
+                    && !host.trim_end_matches('/').contains('/')),
         l::proxy_invalid()
     );
     Ok(())
+}
+fn socks_upstream(proxy: &str) -> Option<String> {
+    proxy
+        .strip_prefix("socks5://")
+        .or_else(|| proxy.strip_prefix("socks5h://"))
+        .map(|host| format!("socks5h://{host}"))
 }
 pub fn preflight(proxy: &str) -> Result<()> {
     check_proxy(proxy, None)
@@ -329,8 +358,18 @@ fn check_proxy(proxy: &str, p: Option<&Profile>) -> Result<()> {
     if proxy.is_empty() {
         return Ok(());
     }
-    let mut trace = Trace::begin(p, l::proxy(), "curl · CONNECT example.com:443 · HEAD /");
     proxy_url(proxy)?;
+    let socks = socks_upstream(proxy);
+    let mut trace = Trace::begin(
+        p,
+        l::proxy(),
+        if socks.is_some() {
+            "curl · SOCKS5 · HEAD example.com"
+        } else {
+            "curl · CONNECT example.com:443 · HEAD /"
+        },
+    );
+    let proxy = socks.as_deref().unwrap_or(proxy);
     let out = Command::new("/usr/bin/curl")
         .args([
             "-q",
@@ -366,7 +405,11 @@ fn check_proxy(proxy: &str, p: Option<&Profile>) -> Result<()> {
     }
     ensure!(
         out.status.success()
-            && (out.stdout.starts_with(b"200:2") || out.stdout.starts_with(b"200:3")),
+            && if socks.is_some() {
+                out.stdout.starts_with(b"000:2") || out.stdout.starts_with(b"000:3")
+            } else {
+                out.stdout.starts_with(b"200:2") || out.stdout.starts_with(b"200:3")
+            },
         l::proxy_blocked()
     );
     trace.success();
@@ -409,6 +452,7 @@ pub(crate) fn bridge_dir() -> PathBuf {
 }
 pub fn start(p: &Profile) -> Result<()> {
     ensure!(!p.external, l::owned_terminal());
+    ensure!(!p.proxy_pending, l::connection_needed());
     p.validate()?;
     let _guard = crate::provider::lock(p.engine, false)?;
     let install = crate::provider::installed(p.engine);
@@ -426,8 +470,20 @@ pub fn start(p: &Profile) -> Result<()> {
             l::install_chrome()
         );
     }
-    check_proxy(&p.proxy, Some(p))?;
     ensure!(!p.live(), l::already_open());
+    let relay = if let Some(upstream) = socks_upstream(&p.proxy) {
+        let trace = Trace::begin(Some(p), l::proxy(), l::relay_start());
+        let relay = crate::relay::Relay::start(&upstream, &p.socket())?;
+        trace.success();
+        Some(relay)
+    } else {
+        None
+    };
+    let effective_proxy = relay
+        .as_ref()
+        .map(|r| r.endpoint.as_str())
+        .unwrap_or(&p.proxy);
+    check_proxy(effective_proxy, Some(p))?;
     let dir = root().join("data").join(&p.id).join(p.engine.label());
     fs::create_dir_all(&dir)?;
     let python = matches!(
@@ -476,7 +532,7 @@ pub fn start(p: &Profile) -> Result<()> {
             cmd.arg("--headed");
         }
         if !p.proxy.is_empty() {
-            cmd.args(["--proxy", &p.proxy]);
+            cmd.args(["--proxy", effective_proxy]);
         }
         cmd.args(["open", "about:blank"]);
         let trace = Trace::begin(Some(p), "CLI", activity::cli_command(&cmd));
@@ -530,7 +586,7 @@ pub fn start(p: &Profile) -> Result<()> {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()?;
-        let config = json!({"install":install.dir,"options":options,"socket":socket,"dir":dir,"engine":p.engine,"mode":p.mode,"proxy":p.proxy});
+        let config = json!({"install":install.dir,"options":options,"socket":socket,"dir":dir,"engine":p.engine,"mode":p.mode,"proxy":effective_proxy});
         child
             .stdin
             .take()
@@ -560,6 +616,12 @@ pub fn start(p: &Profile) -> Result<()> {
         thread::spawn(move || {
             let _ = child.wait();
         });
+    }
+    if let Some(relay) = relay
+        && let Err(e) = relay.attach(&p.socket())
+    {
+        let _ = rpc(p, "close", json!({"force":true}));
+        return Err(e.context(l::relay_failed()));
     }
     if p.url != "about:blank" {
         let result = rpc(p, "open", json!({"url":address(&p.url)?}));

@@ -125,3 +125,22 @@ fn invalid_file_is_preserved() {
     assert!(!result.status.success());
     assert_eq!(fs::read(path).unwrap(), b"broken");
 }
+#[test]
+fn pending_profile_never_opens_directly() {
+    let env = Sandbox::new();
+    let result = success(
+        env.command()
+            .args([
+                "create", "--name", "Pending", "--group", "Lab", "--note", "Test", "--proxy",
+                "pending",
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(result["profile"]["connection"], "pending");
+    let p = env.library().profiles.pop().unwrap();
+    assert_eq!(p.group, "Lab");
+    assert_eq!(p.note, "Test");
+    assert!(camoufox_app::session::start(&p).is_err());
+    assert!(!p.live());
+}

@@ -5,7 +5,11 @@ cargo build --locked
 app="Camoufox.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/node_modules" target/Camoufox.iconset
 cp target/debug/camoufox-app "$app/MacOS/camoufox-app"
-cp -R node_modules/playwright-core "$app/Resources/node_modules/"
+node -e 'for(const p of Object.keys(require("./package-lock.json").packages)) if(p.startsWith("node_modules/")) console.log(p)' |
+while read -r module; do
+    mkdir -p "$app/Resources/$module"
+    cp -R "$module/." "$app/Resources/$module/"
+done
 target/debug/camoufox-app target/mark.png
 for i in 16 32 128 256 512; do
     sips -z "$i" "$i" target/mark.png --out "target/Camoufox.iconset/icon_${i}x${i}.png" >/dev/null
