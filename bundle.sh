@@ -31,7 +31,7 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>Tocanix</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.11.0</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleVersion</key><string>14</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

@@ -20,6 +20,7 @@ use console::Console;
 use sound::{Cue, Sounds};
 use tocanix::activity;
 mod art;
+mod dock;
 mod views;
 use art::{Art, Palette, Texture, texture};
 use gpui::{prelude::*, *};
@@ -1074,7 +1075,7 @@ impl Desk {
 actions!(tocanix, [Quit]);
 fn main() {
     if let Some(out) = std::env::args().nth(1).filter(|s| s == "target/mark.png") {
-        art::fox(art::TONES[0], 64).save(out).unwrap();
+        dock::icon().save(out).unwrap();
         return;
     }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
