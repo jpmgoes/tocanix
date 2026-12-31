@@ -313,15 +313,18 @@ impl Desk {
             return grid.child(label(l::waiting_preview(), 13., c.muted));
         }
         grid.pt(px(m.top_offset(v.tabs.len(), height - 133.)))
-            .child(m.draw(
-                ("tab-grid", v.epoch),
-                v.tabs.len(),
-                cx,
-                move |desk, i, cx| {
-                    let view = desk.viewer.as_ref().unwrap();
-                    desk.tile(&view.profile, &view.tabs[i], false, c, cx)
-                },
-            ))
+            .child(
+                m.draw(
+                    ("tab-grid", v.epoch),
+                    v.tabs.len(),
+                    cx,
+                    move |desk, i, cx| {
+                        let view = desk.viewer.as_ref().unwrap();
+                        desk.tile(&view.profile, &view.tabs[i], false, c, cx)
+                    },
+                )
+                .with_decoration(Fade(c.bg, 25.)),
+            )
     }
     pub(super) fn profile_matrix(&mut self, w: &Window, c: Palette, cx: &mut Cx) -> Div {
         let (width, height) = self.board_size(w);
@@ -392,7 +395,13 @@ impl Desk {
                 desk.profile_card(index, m, c, cx)
             },
         );
-        panel = panel.child(col().flex_1().min_h_0().overflow_hidden().child(body));
+        panel = panel.child(
+            col()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(body.with_decoration(Fade(c.bg, 30.))),
+        );
         panel.child(label(l::monitor_hint(), 12., c.muted))
     }
     fn profile_card(&self, i: usize, m: Matrix, c: Palette, cx: &mut Cx) -> Div {
@@ -481,6 +490,7 @@ impl Desk {
         // Route a wheel gesture to one grid. Bubble at the boundaries so
         // the outer monitor remains scrollable over a full row of profiles.
         let sublist = sublist
+            .with_decoration(Fade(c.card, 15.))
             .track_scroll(handle)
             .on_scroll_wheel(move |ev, w, cx| {
                 let dy = ev.delta.pixel_delta(w.line_height()).y;

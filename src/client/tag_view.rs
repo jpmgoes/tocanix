@@ -105,7 +105,8 @@ impl Desk {
                 lazy_rows("tag-choices", n, cx, move |desk, i, cx| {
                     desk.tag_option(i, c, cx)
                 })
-                .track_scroll(menu.scroll.clone()),
+                .track_scroll(menu.scroll.clone())
+                .with_decoration(Fade(c.card, 15.)),
             )
         };
         let panel = col()

@@ -106,7 +106,8 @@ impl Desk {
                     .child(dot(if online { c.green } else { c.red }))
                     .child(label(status, 13., c.muted).truncate()),
             )
-            .child(
+            .child(ScrollPanel(
+                "server-fade".into(),
                 col()
                     .flex_1()
                     .min_h_0()
@@ -120,6 +121,7 @@ impl Desk {
                             .text_size(px(13.))
                             .child(l::server_separate()),
                     ),
-            )
+                c.bg,
+            ))
     }
 }

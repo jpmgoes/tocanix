@@ -7,12 +7,15 @@ mod color_view;
 mod connection_view;
 #[path = "monitor_view.rs"]
 mod monitor_view;
+#[path = "scroll_fade.rs"]
+mod scroll_fade;
 #[path = "server_view.rs"]
 mod server_view;
 #[path = "tag_view.rs"]
 mod tag_view;
 use art::TONES;
 use gpui_component::{Icon, IconName as I, Sizable, input::Input};
+use scroll_fade::{Fade, ScrollPanel};
 fn lazy_rows(
     id: impl Into<ElementId>,
     count: usize,
@@ -25,6 +28,48 @@ fn lazy_rows(
         cx.processor(move |desk, range: std::ops::Range<usize>, _, cx| {
             range.map(|i| draw(desk, i, cx)).collect()
         }),
+    )
+    .size_full()
+}
+
+fn running_icon(fg: Rgba) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            window.paint_quad(
+                fill(b, shade(fg, 0.08))
+                    .corner_radii(px(8.))
+                    .border_widths(px(1.45))
+                    .border_color(fg),
+            );
+            let mut play = PathBuilder::fill();
+            let pt = |x, y| b.origin + point(px(x), px(y));
+            play.move_to(pt(6.2, 4.4));
+            play.line_to(pt(12., 8.));
+            play.line_to(pt(6.2, 11.6));
+            play.close();
+            if let Ok(path) = play.build() {
+                window.paint_path(path, fg);
+            }
+        },
+    )
+    .size(px(16.))
+    .flex_shrink_0()
+}
+
+// A measured canvas keeps both corners and the full panorama inside the
+// banner even as the log panel changes its height. An Img can grow to its
+// intrinsic aspect ratio and lose its lower edge to the parent's clip.
+fn landscape(scene: Texture) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |mut b, _, w, _| {
+            // Extend the solid left edge on wide windows instead of stretching the sun.
+            let width = b.size.width.min(b.size.height * (480. / 92.));
+            b.origin.x += b.size.width - width;
+            b.size.width = width;
+            let _ = w.paint_image(b, Corners::all(px(17.)), scene.clone(), 0, false);
+        },
     )
     .size_full()
 }
@@ -496,11 +541,11 @@ impl Desk {
             );
         let viewing = self.viewer.as_ref().map(|v| v.profile.key());
         for (i, (name, symbol, count)) in [
-            (l::all_profiles(), I::LayoutDashboard, total),
-            (l::running(), I::LoaderCircle, self.active.len()),
+            (l::all_profiles(), Some(I::LayoutDashboard), total),
+            (l::running(), None, self.active.len()),
             (
                 l::terminal_sessions(),
-                I::ExternalLink,
+                Some(I::ExternalLink),
                 self.active.iter().filter(|p| p.external).count(),
             ),
         ]
@@ -524,7 +569,11 @@ impl Desk {
                 .mb_1()
                 .when(chosen, |b| b.bg(c.tint))
                 .child(library_item(
-                    icon(symbol, fg),
+                    match symbol {
+                        Some(sym) => icon(sym, fg).into_any_element(),
+                        None => running_icon(if count > 0 && !chosen { c.green } else { fg })
+                            .into_any_element(),
+                    },
                     title(name, if count >= 10000 { 12.5 } else { 14. }, fg).truncate(),
                     label(count.to_string(), 13., fg).flex_shrink_0(),
                 )),
@@ -625,11 +674,8 @@ impl Desk {
                     .child(l::quick_help()),
             )
         } else {
-            quick.child(lazy_rows(
-                "quick",
-                self.active.len(),
-                cx,
-                move |desk, i, cx| {
+            quick.child(
+                lazy_rows("quick", self.active.len(), cx, move |desk, i, cx| {
                     let p = &desk.active[i];
                     let profile = p.clone();
                     let chosen = viewing.as_ref() == Some(&p.key());
@@ -647,8 +693,9 @@ impl Desk {
                             dot(c.green),
                         )),
                     )
-                },
-            ))
+                })
+                .with_decoration(Fade(c.rail, 18.)),
+            )
         };
         side = side
             .child(div().bg(c.line).h(px(1.)).mx_2().my(px(12.)))
@@ -828,22 +875,17 @@ impl Desk {
             let layer = div()
                 .absolute()
                 .inset_0()
+                .size_full()
                 .opacity(opacity)
-                .child(
-                    img(self.art.scenes[theme][0].clone())
-                        .size_full()
-                        .rounded(px(17.))
-                        .object_fit(ObjectFit::Fill),
-                )
+                .child(landscape(self.art.scenes[theme][0].clone()))
                 .when(blend > 0.01, |s| {
                     s.child(
-                        img(self.art.scenes[theme][1].clone())
+                        div()
                             .absolute()
                             .inset_0()
                             .size_full()
                             .opacity(blend)
-                            .rounded(px(17.))
-                            .object_fit(ObjectFit::Fill),
+                            .child(landscape(self.art.scenes[theme][1].clone())),
                     )
                 });
             b = b.child(layer);
@@ -1087,17 +1129,20 @@ impl Desk {
                 "library-{}-{}-{query}",
                 self.filter, self.tags.revision
             ));
-            rows.child(lazy_rows(id, total, cx, move |desk, i, cx| {
-                let index = desk.matches.as_ref().unwrap().indices[i];
-                let profiles = &desk.lib.profiles;
-                let p = profiles
-                    .get(index)
-                    .unwrap_or_else(|| &desk.active[index - profiles.len()]);
-                col()
-                    .w_full()
-                    .h(px(94. - 13. * dock))
-                    .child(desk.profile_row(p, c, dock, cx))
-            }))
+            rows.child(
+                lazy_rows(id, total, cx, move |desk, i, cx| {
+                    let index = desk.matches.as_ref().unwrap().indices[i];
+                    let profiles = &desk.lib.profiles;
+                    let p = profiles
+                        .get(index)
+                        .unwrap_or_else(|| &desk.active[index - profiles.len()]);
+                    col()
+                        .w_full()
+                        .h(px(94. - 13. * dock))
+                        .child(desk.profile_row(p, c, dock, cx))
+                })
+                .with_decoration(Fade(c.bg, 32.)),
+            )
         };
         col()
             .size_full()
@@ -1428,7 +1473,7 @@ impl Desk {
                         .font_weight(FontWeight::SEMIBOLD),
                     ),
             )
-            .child(details)
+            .child(ScrollPanel("editor-fade".into(), details, c.bg))
             .child(
                 row()
                     .pt_3()
@@ -1540,15 +1585,17 @@ impl Desk {
         let list = if self.logs.scroll.item_count() == 0 {
             list.child(label(l::awaiting(), 13., c.muted).m_4())
         } else {
-            list.child(
-                gpui::list(
-                    self.logs.scroll.clone(),
-                    cx.processor(move |desk, i, _, _| {
-                        desk.log_row(desk.logs.entry(i), c).into_any_element()
-                    }),
+            list.relative()
+                .child(
+                    gpui::list(
+                        self.logs.scroll.clone(),
+                        cx.processor(move |desk, i, _, _| {
+                            desk.log_row(desk.logs.entry(i), c).into_any_element()
+                        }),
+                    )
+                    .size_full(),
                 )
-                .size_full(),
-            )
+                .child(Fade(c.rail, 20.).logs(self.logs.scroll.clone()))
         };
         col()
             .size_full()
@@ -1705,22 +1752,30 @@ impl Desk {
             None
         } else {
             Some(
-                gpui_component::h_virtual_list(
-                    cx.entity(),
-                    ("tab-strip", v.epoch),
-                    v.widths.clone(),
-                    move |desk, range, _, cx| {
-                        let view = desk.viewer.as_ref().unwrap();
-                        range
-                            .map(|i| desk.tab_button(view, &view.tabs[i], c, cx))
-                            .collect()
-                    },
-                )
-                .track_scroll(&v.strip)
-                .gap(px(4.))
-                .h(px(34.))
-                .flex_1()
-                .min_w_0(),
+                row()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(
+                        gpui_component::h_virtual_list(
+                            cx.entity(),
+                            ("tab-strip", v.epoch),
+                            v.widths.clone(),
+                            move |desk, range, _, cx| {
+                                let view = desk.viewer.as_ref().unwrap();
+                                range
+                                    .map(|i| desk.tab_button(view, &view.tabs[i], c, cx))
+                                    .collect()
+                            },
+                        )
+                        .track_scroll(&v.strip)
+                        .gap(px(4.))
+                        .h(px(34.))
+                        .flex_1()
+                        .min_w_0(),
+                    )
+                    .child(Fade(c.bg, 22.).overlay(v.strip.as_ref().clone(), true)),
             )
         };
         let tabs = row()

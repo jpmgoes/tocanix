@@ -122,12 +122,15 @@ impl Desk {
             .flex_shrink_0()
             .overflow_hidden()
             .py_1()
-            .child(lazy_rows(
-                "catalog-list",
-                provider::ALL.len(),
-                cx,
-                move |desk, i, cx| desk.package_row(provider::ALL[i], c, cx),
-            ));
+            .child(
+                lazy_rows(
+                    "catalog-list",
+                    provider::ALL.len(),
+                    cx,
+                    move |desk, i, cx| desk.package_row(provider::ALL[i], c, cx),
+                )
+                .with_decoration(Fade(c.bg, 25.)),
+            );
         let mut actions = row().gap_2().h(px(42.)).flex_shrink_0();
         if let Some(step) = &item.job {
             actions = actions
@@ -408,7 +411,7 @@ impl Desk {
                     .flex_1()
                     .min_h_0()
                     .child(list)
-                    .child(right),
+                    .child(ScrollPanel(("catalog-fade", e.index()).into(), right, c.bg)),
             )
     }
 }
