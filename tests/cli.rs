@@ -144,3 +144,38 @@ fn pending_profile_never_opens_directly() {
     assert!(camoufox_app::session::start(&p).is_err());
     assert!(!p.live());
 }
+
+#[test]
+fn tags_are_editable_deduplicated_and_preserve_notes() {
+    let env = Sandbox::new();
+    let r = success(
+        env.command()
+            .args([
+                "create",
+                "--name",
+                "Tags",
+                "--group",
+                "Crash",
+                "--tags",
+                "  SPK,crash,QA,spk",
+                "--note",
+                "test note",
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        r["profile"]["tags"],
+        serde_json::json!(["Crash", "SPK", "QA"])
+    );
+    let mut p = env.library().profiles.pop().unwrap();
+    p.set_tags(vec!["QA".into()]).unwrap();
+    assert!(p.group.is_empty());
+    assert_eq!(p.note, "test note");
+    p.note = "spk".into();
+    p.group = "Crash".into();
+    assert_eq!(p.labels(), ["Crash", "SPK", "QA"]);
+    p.set_tags(vec!["Crash".into()]).unwrap();
+    assert_eq!(p.labels(), ["Crash"]);
+    assert!(p.set_tags(vec!["z".repeat(49)]).is_err());
+}

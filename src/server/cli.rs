@@ -30,7 +30,7 @@ fn describe(profile: &Profile) -> Value {
         .0;
     let mode = MODES.iter().find(|(_, m)| *m == profile.mode).unwrap().0;
     // Avoid leaking addresses, flags and proxy details to agent logs.
-    json!({"id":profile.id,"name":profile.name,"group":profile.group,"engine":engine,"mode":mode,"layout":if profile.tab_grid{"grid"}else{"tabs"},
+    json!({"id":profile.id,"name":profile.name,"group":profile.group,"tags":profile.labels(),"engine":engine,"mode":mode,"layout":if profile.tab_grid{"grid"}else{"tabs"},
         "color":format!("#{:06X}",profile.tone()),"running":profile.live(),"connection":if profile.proxy_pending{"pending"}else{profile.proxy.split_once("://").map(|v|v.0).unwrap_or("direct")}})
 }
 fn command(args: &[String]) -> Result<Value> {
@@ -68,6 +68,7 @@ fn command(args: &[String]) -> Result<Value> {
                     | "--flags"
                     | "--color"
                     | "--proxy"
+                    | "--tags"
                     | "--group"
                     | "--note"
             ) && (key == "--flags" || !val.starts_with("--"))
@@ -95,6 +96,11 @@ fn command(args: &[String]) -> Result<Value> {
     p.url = session::address(get("--url"))?;
     p.group = get("--group").into();
     p.note = get("--note").into();
+    if let Some(csv) = opts.get("--tags") {
+        let mut labels = p.labels();
+        labels.extend(csv.split(',').map(str::to_owned));
+        p.set_tags(labels)?;
+    }
     if get("--proxy") == "pending" {
         p.proxy_pending = true;
     } else {
@@ -119,7 +125,7 @@ pub fn run(args: &[String]) {
         [flag] if flag == "--version" || flag == "-V" => println!("{}", env!("CARGO_PKG_VERSION")),
         [.., flag] if flag == "--help" || flag == "-h" => {
             println!(
-                "{}\n\ncamoufox-app profile list\ncamoufox-app profile create --name \"{}\" --color '#29B3A3'\n\n{}\n  --engine {}\n  --mode {}\n  --layout tabs | grid\n  --color '#RRGGBB'\n  --url https://example.org\n  --group Lab\n  --note QA\n  --proxy socks5://127.0.0.1:1080 | http://… | https://… | pending\n  --flags '--locale pt-BR'",
+                "{}\n\ncamoufox-app profile list\ncamoufox-app profile create --name \"{}\" --color '#29B3A3'\n\n{}\n  --engine {}\n  --mode {}\n  --layout tabs | grid\n  --color '#RRGGBB'\n  --url https://example.org\n  --tags \"Lab,QA\"\n  --group Lab\n  --note QA\n  --proxy socks5://127.0.0.1:1080 | http://… | https://… | pending\n  --flags '--locale pt-BR'",
                 l::cli_help(),
                 l::cli_example(),
                 l::cli_options(),

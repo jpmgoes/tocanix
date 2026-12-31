@@ -70,6 +70,14 @@ impl Profile {
                 && !self.note.contains(char::is_control),
             l::metadata_invalid()
         );
+        ensure!(
+            self.labels().len() <= 12
+                && self.tags.len() <= 12
+                && self.tags.iter().all(|t| !t.is_empty()
+                    && t.chars().count() <= 48
+                    && !t.contains(char::is_control)),
+            l::tag_invalid()
+        );
         ensure!(self.color < TONES.len(), l::color_invalid());
         if let Some(ref color) = self.custom_color {
             parse_color(color)?;

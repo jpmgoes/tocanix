@@ -323,5 +323,10 @@
   "grid_session": "Preferência válida nesta sessão do terminal.",
   "layout_invalid": "Use --layout grid ou --layout tabs.",
   "proxy_protocol": "Protocolo do proxy",
-  "confirm_direct": "Este provedor só permite conexão direta. Confirme a troca antes de salvar."
+  "confirm_direct": "Este provedor só permite conexão direta. Confirme a troca antes de salvar.",
+  "tag_hint": "Separe por vírgula ou pressione Enter",
+  "tags": "Tags",
+  "tag_add": "Adicionar",
+  "tag_remove": "Remover tag",
+  "tag_invalid": "Use até 12 tags com até 48 caracteres cada."
 }

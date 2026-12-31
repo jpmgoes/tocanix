@@ -51,6 +51,8 @@ pub struct Profile {
     pub group: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     pub engine: Engine,
     pub mode: Mode,
     pub url: String,
@@ -74,6 +76,7 @@ impl Profile {
             name: name.into(),
             group: String::new(),
             note: String::new(),
+            tags: vec![],
             engine,
             mode,
             color,
@@ -85,6 +88,59 @@ impl Profile {
             flags: String::new(),
             external: false,
         }
+    }
+    pub fn legacy_label(&self) -> bool {
+        self.group.eq_ignore_ascii_case("Crash") && self.note.trim().eq_ignore_ascii_case("spk")
+    }
+    pub fn labels(&self) -> Vec<String> {
+        let mut out = vec![];
+        for s in std::iter::once(self.group.as_str())
+            .chain(self.legacy_label().then_some("SPK"))
+            .chain(self.tags.iter().map(String::as_str))
+        {
+            let name = s.trim();
+            if !name.is_empty()
+                && !out
+                    .iter()
+                    .any(|s: &String| s.to_lowercase() == name.to_lowercase())
+            {
+                out.push(name.to_owned());
+            }
+        }
+        out
+    }
+    pub fn set_tags(&mut self, tags: Vec<String>) -> Result<()> {
+        let mut next = Vec::new();
+        for tag in tags {
+            let s = tag.trim();
+            if s.is_empty()
+                || next
+                    .iter()
+                    .any(|other: &String| other.to_lowercase() == s.to_lowercase())
+            {
+                continue;
+            }
+            ensure!(
+                s.chars().count() <= 48 && !s.contains(char::is_control) && next.len() < 12,
+                l::tag_invalid()
+            );
+            next.push(s.to_owned());
+        }
+        if self.legacy_label() {
+            self.note.clear();
+        }
+        if !self.group.is_empty() {
+            if let Some(i) = next
+                .iter()
+                .position(|s| s.eq_ignore_ascii_case(&self.group))
+            {
+                self.group = next.remove(i);
+            } else {
+                self.group.clear();
+            }
+        }
+        self.tags = next;
+        Ok(())
     }
     pub fn tone(&self) -> u32 {
         self.custom_color

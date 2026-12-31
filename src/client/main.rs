@@ -67,6 +67,7 @@ struct Editor {
     original: Option<Profile>,
     picker: Option<picker::Picker>,
     name: InputBox,
+    tag: InputBox,
     url: InputBox,
     protocol: Protocol,
     menu: Option<connection::Menu>,
@@ -299,6 +300,7 @@ impl Desk {
         };
         hint(&self.search, l::search());
         if let Some(ed) = &self.editor {
+            hint(&ed.tag, l::tag_hint());
             hint(&ed.name, l::name_hint());
             hint(&ed.url, l::page_hint());
             hint(&ed.proxy, l::proxy_hint());
@@ -623,7 +625,16 @@ impl Desk {
         .detach();
         name.update(cx, |s, cx| s.focus(w, cx));
         let flags = field(&draft.flags, l::flags_hint(), w, cx);
+        let tag = field("", l::tag_hint(), w, cx);
+        cx.subscribe_in(&tag, w, |s, _, ev: &InputEvent, w, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                s.add_tags(w, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         self.editor = Some(Editor {
+            tag,
             protocol,
             menu: None,
             flags,
@@ -636,7 +647,27 @@ impl Desk {
             proxy,
         });
     }
+    fn add_tags(&mut self, w: &mut Window, cx: &mut Cx) -> bool {
+        let Some(ed) = self.editor.as_mut() else {
+            return false;
+        };
+        let input = text(&ed.tag, cx);
+        if input.is_empty() {
+            return true;
+        }
+        let mut tags = ed.draft.labels();
+        tags.extend(input.split(',').map(str::to_owned));
+        if let Err(err) = ed.draft.set_tags(tags) {
+            self.warn(err.to_string());
+            return false;
+        }
+        ed.tag.update(cx, |i, cx| i.set_value("", w, cx));
+        true
+    }
     fn save(&mut self, run: bool, w: &mut Window, cx: &mut Cx) {
+        if !self.add_tags(w, cx) {
+            return;
+        }
         let Some(ed) = &self.editor else { return };
         let mut p = ed.draft.clone();
         p.name = text(&ed.name, cx);

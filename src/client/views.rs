@@ -399,6 +399,20 @@ fn badge(s: &str, c: Palette) -> Div {
         .bg(c.hover)
         .child(label(s.to_owned(), 12., c.muted))
 }
+fn tag_badge(name: &str, c: Palette) -> Div {
+    row()
+        .bg(c.tint)
+        .rounded(px(7.))
+        .h(px(24.))
+        .px_2()
+        .gap_1()
+        .min_w_0()
+        .child(
+            title(name.to_owned(), 12., c.accent)
+                .max_w(px(112.))
+                .truncate(),
+        )
+}
 fn heading(s: &'static str, c: Palette) -> Div {
     title(s, 13., c.fg)
 }
@@ -822,7 +836,7 @@ impl Desk {
                 p.name,
                 p.engine.display(),
                 p.id,
-                p.group,
+                p.labels().join(" "),
                 p.note
             )
             .to_lowercase()
@@ -972,12 +986,12 @@ impl Desk {
                                     .gap_2()
                                     .min_w_0()
                                     .child(title(p.name.clone(), 16., c.fg).truncate().min_w_0())
-                                    .when(!p.group.is_empty(), |r| {
-                                        r.child(
-                                            badge(&p.group, c).max_w(px(112.)).overflow_hidden(),
-                                        )
+                                    .overflow_hidden()
+                                    .children(p.labels().iter().take(3).map(|t| tag_badge(t, c)))
+                                    .when(p.labels().len() > 3, |r| {
+                                        r.child(badge(&format!("+{}", p.labels().len() - 3), c))
                                     })
-                                    .when(!p.note.is_empty(), |r| {
+                                    .when(!p.note.is_empty() && !p.legacy_label(), |r| {
                                         r.child(
                                             label(p.note.clone(), 12., c.muted)
                                                 .truncate()
@@ -1081,6 +1095,28 @@ impl Desk {
             );
         }
         colors = colors.child(self.color_button(e, c, cx));
+        let mut tags = row().gap_2().flex_wrap();
+        for (index, name) in d.labels().iter().enumerate() {
+            tags = tags.child(
+                tag_badge(name, c).child(
+                    button(format!("remove-tag-{index}"), c, cx, move |s, _, _| {
+                        if let Some(ed) = s.editor.as_mut() {
+                            let mut tags = ed.draft.labels();
+                            if index < tags.len() {
+                                tags.remove(index);
+                                let _ = ed.draft.set_tags(tags);
+                            }
+                        }
+                    })
+                    .size(px(17.))
+                    .px_0()
+                    .child(Icon::new(I::Close).with_size(px(12.)).text_color(c.accent))
+                    .tooltip(|w, cx| {
+                        gpui_component::tooltip::Tooltip::new(l::tag_remove()).build(w, cx)
+                    }),
+                ),
+            );
+        }
         let engine = d.engine;
         let mut providers = col().gap_2().flex_shrink_0();
         for chunk in provider::ALL.chunks(4) {
@@ -1230,6 +1266,21 @@ impl Desk {
                         .child(colors),
                 ),
             )
+            .child(
+                row()
+                    .gap_2()
+                    .child(heading(l::tags(), c))
+                    .child(entry(&e.tag, c, w, cx))
+                    .child(
+                        button("add-tags", c, cx, |s, w, cx| {
+                            s.add_tags(w, cx);
+                        })
+                        .bg(c.tint)
+                        .child(icon(I::Plus, c.accent))
+                        .child(title(l::tag_add(), 13., c.accent)),
+                    ),
+            )
+            .when(!d.labels().is_empty(), |el| el.child(tags))
             .child(
                 col()
                     .gap_2()
