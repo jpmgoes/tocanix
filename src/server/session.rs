@@ -565,6 +565,33 @@ pub fn list_tabs(p: &Profile, selected: Option<&str>) -> Result<Vec<Tab>> {
     let mut data = request(p, "tabs", json!({}), selected)?;
     serde_json::from_value(data["tabs"].take()).context(l::no_tab())
 }
+// Popups opened by a page are initially anonymous in Camoufox CLI. A
+// unique handle makes them addressable by subsequent screenshot requests.
+// Never bring a tab forward in a native window or take over an external CLI.
+pub fn preview_tabs(p: &Profile, selected: Option<&str>) -> Result<Vec<Tab>> {
+    let tabs = list_tabs(p, selected)?;
+    if p.engine != Engine::Camoufox || p.mode == Mode::Window || p.external {
+        return Ok(tabs);
+    }
+    let mut refreshed = None;
+    for t in tabs.iter().filter(|t| t.tab.is_none()).take(4) {
+        // Page indices may change between calls. Recheck before adopting.
+        let current = list_tabs(p, selected)?;
+        if !current
+            .get(t.index)
+            .is_some_and(|q| q.tab.is_none() && q.url == t.url)
+        {
+            return Ok(current);
+        }
+        let name = fresh_name();
+        if request(p, "switch", json!({"index":t.index}), Some(&name)).is_err() {
+            break;
+        }
+        refreshed = Some(list_tabs(p, selected)?);
+    }
+    Ok(refreshed.unwrap_or(tabs))
+}
+
 fn fresh_name() -> String {
     format!("app-{}", Uuid::new_v4().simple())
 }
@@ -706,7 +733,7 @@ pub fn frame(p: &Profile, selected: Option<&str>) -> Result<Frame> {
     })
 }
 // Address an existing tab directly. Never switch focus to take a preview.
-pub fn thumbnail(p: &Profile, tab: &str) -> Result<image::RgbaImage> {
+pub fn thumbnail(p: &Profile, tab: &str, detailed: bool) -> Result<image::RgbaImage> {
     let shot = request(
         p,
         "screenshot",
@@ -719,7 +746,11 @@ pub fn thumbnail(p: &Profile, tab: &str) -> Result<image::RgbaImage> {
     }
     let raw = STANDARD.decode(shot["base64"].as_str().context(l::no_image())?)?;
     let pixels = image::load_from_memory(&raw)?;
-    Ok(pixels.thumbnail(560, 350).into_rgba8())
+    let (w, h) = if detailed { (1024, 640) } else { (560, 350) };
+    if pixels.width() <= w && pixels.height() <= h {
+        return Ok(pixels.into_rgba8());
+    }
+    Ok(pixels.thumbnail(w, h).into_rgba8())
 }
 
 pub fn interact(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Result<()> {

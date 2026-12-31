@@ -121,6 +121,13 @@ impl Desk {
         let image = tile.and_then(|tile| tile.image.as_ref());
         let failed = tile.is_some_and(|tile| tile.failed);
         let fg = if t.active { c.accent } else { c.muted };
+        let host = url::Url::parse(&t.url)
+            .ok()
+            .and_then(|url| {
+                url.host_str()
+                    .map(|s| s.trim_start_matches("www.").to_owned())
+            })
+            .unwrap_or_else(|| t.caption());
         let caption = if failed {
             l::unavailable_preview().into()
         } else if t.tab.is_none() {
@@ -150,7 +157,7 @@ impl Desk {
                     .inset_0()
                     .size_full()
                     .object_fit(ObjectFit::Contain)
-                    .opacity(progress),
+                    .opacity(if failed { 0.55 } else { progress }),
             );
             if progress < 1.
                 && let Some(blur) = tile.and_then(|t| t.blur.as_ref())
@@ -190,44 +197,66 @@ impl Desk {
             .overflow_hidden()
             .rounded(px(if mini { 8. } else { 12. }))
             .p(px(if mini { 1. } else { 4. }));
-        if mini {
-            return card.child(
-                preview.child(
-                    row()
-                        .absolute()
-                        .bottom(px(4.))
-                        .left(px(4.))
-                        .rounded(px(5.))
-                        .px(px(5.))
-                        .bg(shade(c.card, 0.94))
-                        .gap_1()
-                        .child(dot(if failed {
-                            c.red
-                        } else if image.is_some() {
-                            c.green
-                        } else {
-                            c.muted
-                        }))
-                        .child(title(format!("{:02}", t.index + 1), 10., c.fg)),
-                ),
+        let status = if failed {
+            c.red
+        } else if image.is_some() {
+            c.green
+        } else {
+            c.muted
+        };
+        if failed && image.is_some() {
+            preview = preview.child(
+                row()
+                    .absolute()
+                    .bottom(px(6.))
+                    .bg(c.card)
+                    .rounded(px(5.))
+                    .px_2()
+                    .child(label(l::stale_preview(), 11., c.red)),
             );
+        }
+        if mini {
+            // Keep the site label outside the viewport, even on very small tiles.
+            return card
+                .child(
+                    row()
+                        .h(px(19.))
+                        .gap_1()
+                        .px_1()
+                        .flex_shrink_0()
+                        .child(dot(status))
+                        .child(label(host, 10.5, c.fg).min_w_0().flex_1().truncate()),
+                )
+                .child(preview);
         }
         let idx = t.index;
         card = card.child(
             row()
-                .h(px(31.))
+                .h(px(32.))
                 .flex_shrink_0()
                 .gap(px(7.))
                 .px(px(5.))
-                .child(title(format!("{:02}", idx + 1), 11., fg))
-                .child(label(t.caption(), 12., c.fg).truncate().min_w_0().flex_1())
-                .child(dot(if failed {
-                    c.red
-                } else if image.is_some() {
-                    c.green
-                } else {
-                    c.muted
-                }))
+                .child(dot(status))
+                .child(
+                    title(host.clone(), 12.5, fg)
+                        .min_w_0()
+                        .max_w(relative(0.56))
+                        .truncate(),
+                )
+                .child(
+                    label(
+                        if host.eq_ignore_ascii_case(&t.caption()) {
+                            String::new()
+                        } else {
+                            t.caption()
+                        },
+                        11.5,
+                        c.muted,
+                    )
+                    .truncate()
+                    .min_w_0()
+                    .flex_1(),
+                )
                 .child(
                     button(format!("close-{id}"), c, cx, move |s, w, cx| {
                         s.tab_command("close_tab", idx, w, cx)
@@ -244,7 +273,7 @@ impl Desk {
     }
     pub(super) fn tab_matrix(&self, v: &Viewer, w: &Window, c: Palette, cx: &mut Cx) -> Div {
         let (width, height) = self.board_size(w);
-        let m = Matrix::fit(v.tabs.len(), width, height - 133., 161., 40., 10.);
+        let m = Matrix::fit(v.tabs.len(), width, height - 133., 161., 42., 10.);
         col().flex_1().min_h_0().track_focus(&v.focus).child(
             col()
                 .id(("tab-grid", v.epoch))
@@ -337,6 +366,9 @@ impl Desk {
                     .child(layout_icon(p.tab_grid, c.accent))
                     .child(icon(I::ArrowRight, c.muted)),
                 );
+            if list.is_some_and(|r| r.failed) && !selected.is_empty() {
+                card = card.child(label(l::stale_preview(), 11., c.red));
+            }
             if selected.is_empty() {
                 return card.child(
                     row()
@@ -357,7 +389,7 @@ impl Desk {
                         }),
                 );
             }
-            let sub = Matrix::fit(selected.len(), m.width - 18., m.height - 60., 78., 0., 4.);
+            let sub = Matrix::fit(selected.len(), m.width - 18., m.height - 60., 78., 23., 4.);
             card = card.child(
                 col()
                     .id(SharedString::from(format!("sub-{key}")))

@@ -153,9 +153,14 @@ fn independent_thumbnails_do_not_change_selection() {
                 .unwrap();
             for (name, channel) in [(&first, 0), (&second, 2)] {
                 let im = s
-                    .call(Request::Thumbnail(p.clone(), name.clone()))
+                    .call(Request::Thumbnail(p.clone(), name.clone(), channel == 0))
                     .1
                     .unwrap();
+                let max_width = if channel == 0 { 1024 } else { 560 };
+                assert!(im.width() <= max_width);
+                if channel == 0 {
+                    assert!(im.width() > 560);
+                }
                 let px = im.get_pixel(im.width() / 2, im.height() / 2);
                 assert!(
                     px[channel] > 230 && px[2 - channel] < 25,

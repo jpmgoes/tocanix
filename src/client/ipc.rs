@@ -175,8 +175,8 @@ pub fn frame(p: &Profile, tab: &Option<String>) -> Result<Frame> {
         index,
     })
 }
-pub fn thumbnail(p: Profile, tab: String) -> Result<::image::RgbaImage> {
-    exchange(Request::Thumbnail(p, tab), |_| {})?
+pub fn thumbnail(p: Profile, tab: String, detailed: bool) -> Result<::image::RgbaImage> {
+    exchange(Request::Thumbnail(p, tab, detailed), |_| {})?
         .1
         .context(l::no_image())
 }

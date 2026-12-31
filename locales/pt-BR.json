@@ -319,6 +319,7 @@
   "monitor_total": "Perfis ativos · {}",
   "waiting_preview": "Aguardando imagem",
   "unavailable_preview": "Prévia indisponível",
+  "stale_preview": "Última imagem · reconectando",
   "popup_preview": "Selecione para conectar esta aba",
   "return_grid": "Voltar à grade",
   "return_monitor": "Voltar ao monitor",

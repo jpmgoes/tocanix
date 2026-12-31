@@ -42,6 +42,7 @@ struct Sample {
     key: Key,
     id: u64,
     first: bool,
+    detailed: bool,
 }
 fn workers(events: Sender<Event>) -> Sender<Sample> {
     let (send, recv) = mpsc::channel::<Sample>();
@@ -56,11 +57,12 @@ fn workers(events: Sender<Event>) -> Sender<Sample> {
                     key,
                     id,
                     first,
+                    detailed,
                 }) = recv.lock().unwrap().recv()
                 else {
                     break;
                 };
-                let image = ipc::thumbnail(profile, key.1.clone()).ok();
+                let image = ipc::thumbnail(profile, key.1.clone(), detailed).ok();
                 let blur = image.as_ref().filter(|_| first).map(|pixels| {
                     let h = (96 * pixels.height() / pixels.width().max(1)).clamp(1, 160);
                     let small = ::image::imageops::thumbnail(pixels, 96, h);
@@ -103,7 +105,9 @@ impl Board {
                 if let Some(list) = self.rosters.get_mut(&key).filter(|r| r.pending == Some(id)) {
                     list.pending = None;
                     list.failed = tabs.is_none();
-                    list.tabs = tabs.unwrap_or_default();
+                    if let Some(tabs) = tabs {
+                        list.tabs = tabs;
+                    }
                     list.next = Some(
                         Instant::now() + Duration::from_millis(if list.failed { 950 } else { 420 }),
                     );
@@ -124,6 +128,11 @@ impl Board {
                         Instant::now()
                             + Duration::from_millis(if tile.failed { 1050 } else { 185 }),
                     );
+                    // Keep the last frame through a transient navigation error. The
+                    // view marks it as stale until a fresh capture succeeds.
+                    if tile.failed {
+                        return;
+                    }
                     if let Some(old) = std::mem::replace(&mut tile.image, image) {
                         let _ = w.drop_image(old);
                     } else if !tile.failed {
@@ -202,6 +211,7 @@ impl Desk {
         } else if let Some(v) = viewer {
             targets.extend(v.tabs.iter().map(|t| (&v.profile, t.tab.clone())));
         }
+        let detailed = targets.len() <= 4;
         let mut keep = HashSet::new();
         let mut due = vec![];
         for (p, name) in targets {
@@ -226,6 +236,7 @@ impl Desk {
                 key,
                 id,
                 first: tile.image.is_none(),
+                detailed,
             };
             if b.workers
                 .get_or_insert_with(|| workers(self.tx.clone()))

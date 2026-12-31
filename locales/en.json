@@ -319,6 +319,7 @@
   "monitor_total": "Active profiles · {}",
   "waiting_preview": "Waiting for preview",
   "unavailable_preview": "Preview unavailable",
+  "stale_preview": "Last frame · reconnecting",
   "popup_preview": "Select to connect this tab",
   "return_grid": "Back to grid",
   "return_monitor": "Back to monitor",

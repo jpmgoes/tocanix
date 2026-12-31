@@ -38,7 +38,7 @@ fn proxy_blocks_all_engines() {
 struct Running(Profile);
 impl Drop for Running {
     fn drop(&mut self) {
-        let _ = rpc(&self.0, "close", json!({}));
+        let _ = rpc(&self.0, "close", json!({"force":true}));
     }
 }
 #[test]
@@ -198,4 +198,32 @@ fn socks5_browser() {
     start(&running.0).unwrap();
     let screen = frame(&running.0, None).unwrap();
     assert!(screen.tabs[screen.index].title.contains("Example Domain"));
+}
+
+#[test]
+#[ignore = "Uses a disposable Camoufox session"]
+fn popup_has_its_own_live_preview() {
+    assert!(std::env::var_os("CAMOUFOX_APP_HOME").is_some());
+    let p = Profile::new("Preview", Engine::Camoufox, Mode::Inside, 0);
+    start(&p).unwrap();
+    let _guard = Running(p.clone());
+    rpc(&p,"eval",json!({"expression":r#"(()=>{document.body.innerHTML='<a style="position:fixed;inset:0" href="about:blank" target="_blank">Open</a>'})()"#})).unwrap();
+    rpc(&p, "mouse_click", json!({"x":80,"y":60})).unwrap();
+    for _ in 0..30 {
+        if list_tabs(&p, None).unwrap().len() > 1 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let mut external = p.clone();
+    external.external = true;
+    let before = preview_tabs(&external, None).unwrap();
+    assert_eq!(before.len(), 2);
+    assert!(before[1].tab.is_none());
+    let after = preview_tabs(&p, None).unwrap();
+    assert_eq!(after.len(), 2);
+    assert!(after[0].active);
+    assert_ne!(after[0].tab, after[1].tab);
+    assert!(thumbnail(&p, after[1].tab.as_deref().unwrap(), true).is_ok());
+    assert_eq!(preview_tabs(&p, None).unwrap()[1].tab, after[1].tab);
 }

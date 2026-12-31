@@ -167,8 +167,10 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
             let frame = session::frame(&p, tab.as_deref())?;
             return image(id, json!((frame.tabs, frame.index)), frame.pixels);
         }
-        Tabs(p, tab) => json!(session::list_tabs(&p, tab.as_deref())?),
-        Thumbnail(p, tab) => return image(id, Value::Null, session::thumbnail(&p, &tab)?),
+        Tabs(p, tab) => json!(session::preview_tabs(&p, tab.as_deref())?),
+        Thumbnail(p, tab, detailed) => {
+            return image(id, Value::Null, session::thumbnail(&p, &tab, detailed)?);
+        }
     };
     emit(Reply::Data(id, result), &[]);
     Ok(())

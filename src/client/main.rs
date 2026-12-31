@@ -879,7 +879,7 @@ impl Desk {
                                         let _ = tx.send(Event::PreviewError(epoch, e.to_string()));
                                     }
                                     failed = true;
-                                    let _ = tx.send(Event::GridTabs(epoch, vec![]));
+                                    // A transient navigation can interrupt title retrieval. Keep sampling the known pages.
                                 }
                             }
                             deadline = Instant::now()

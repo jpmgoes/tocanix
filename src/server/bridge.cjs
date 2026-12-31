@@ -136,7 +136,7 @@ async function main() {
         if (!p.preview) return {base64:await capture(page)};
         const target=pages.find(q=>id(q)===p.tab);
         if(!target) throw Error('tab_closed');
-        const shot=await target.screenshot({type:'jpeg',quality:62,scale:'css',timeout:2500});
+        const shot=await target.screenshot({type:'jpeg',quality:82,scale:'css',timeout:2500});
         return {base64:shot.toString('base64'),tab:id(target)};
       }
       case 'close': return {closed:true};

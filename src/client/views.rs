@@ -1668,27 +1668,27 @@ impl Desk {
         } else {
             l::viewer_expand()
         };
-        toolbar = toolbar
-            .child(entry(&v.location, c, w, cx))
-            .child(button("visit", c, cx, |s, w, cx| s.go(w, cx)).child(title(
-                l::go(),
-                14.,
-                c.accent,
-            )))
-            .child(
-                button("expand", c, cx, |s, _, _| {
-                    if let Some(v) = s.viewer.as_mut() {
-                        v.expanded = !v.expanded;
-                    }
-                })
-                .child(icon(
-                    if v.expanded { I::Minimize } else { I::Maximize },
-                    c.fg,
-                ))
-                .tooltip(move |w, cx| {
-                    gpui_component::tooltip::Tooltip::new(expand_hint).build(w, cx)
-                }),
-            );
+        toolbar = toolbar.child(entry(&v.location, c, w, cx)).child(
+            button("visit", c, cx, |s, w, cx| s.go(w, cx)).child(title(l::go(), 14., c.accent)),
+        );
+        let expand = {
+            button("expand", c, cx, |s, _, _| {
+                if let Some(v) = s.viewer.as_mut() {
+                    v.expanded = !v.expanded;
+                }
+            })
+            .child(icon(
+                if v.expanded { I::Minimize } else { I::Maximize },
+                c.fg,
+            ))
+            .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(expand_hint).build(w, cx))
+        };
+        let tabs = if v.grid() {
+            tabs.child(expand)
+        } else {
+            toolbar = toolbar.child(expand);
+            tabs
+        };
         let return_hint = if v.from_monitor {
             l::return_monitor()
         } else if v.profile.tab_grid && !v.grid() {

@@ -123,7 +123,7 @@ async def serve(ctx):
         elif action == "screenshot":
             preview = p.get("preview")
             target = next(q for q in pages if str(id(q)) == p["tab"]) if preview else page
-            raw = await target.screenshot(type="jpeg", quality=62 if preview else 86, scale="css", timeout=2500 if preview else 4000)
+            raw = await target.screenshot(type="jpeg", quality=82 if preview else 86, scale="css", timeout=2500 if preview else 4000)
             return {"tab":str(id(target)), "base64":base64.b64encode(raw).decode("ascii")}
         elif action == "open":
             await page.goto(p["url"], wait_until="domcontentloaded", timeout=18000)

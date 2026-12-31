@@ -40,7 +40,7 @@ pub enum Request {
     Pointer(Profile, Option<String>, u32, u32),
     Frame(Profile, Option<String>),
     Tabs(Profile, Option<String>),
-    Thumbnail(Profile, String),
+    Thumbnail(Profile, String, bool),
 }
 
 #[derive(Serialize, Deserialize)]
