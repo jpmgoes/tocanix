@@ -77,14 +77,14 @@ Chrome e CloakBrowser tentam transmitir imagens via CDP e podem recorrer a captu
 
 ## Monitor e grade de abas
 
-Na faixa de abas, ao lado de **+**, clique no ícone de quatro quadrados. Cada miniatura acompanha uma aba e exibe número, título e botão de fechar. Clique na imagem para entrar na página. Pressione **Esc** para voltar à grade. Para mudar o padrão de volta, clique no ícone com dois retângulos. O servidor salva essa escolha no perfil mesmo durante a execução. Sessões externas sem perfil cadastrado mantêm a escolha apenas durante a sessão do app.
+Na faixa de abas, ao lado de **+**, clique no ícone de quatro quadrados. Cada miniatura acompanha uma aba e mostra o conteúdo da página com o domínio e o título acima da imagem. Use o botão de expansão para ocultar a barra lateral ou o **×** para fechar a aba. Clique na imagem para entrar na página. Pressione **Esc** para voltar à grade. Para mudar o padrão de volta, clique no ícone com dois retângulos. O servidor salva essa escolha no perfil mesmo durante a execução. Sessões externas sem perfil cadastrado mantêm a escolha apenas durante a sessão do app.
 
-![Dez abas de um perfil Camoufox com páginas locais de demonstração](Abas.png)
+![Google, YouTube, GPUI e Wikipédia em quatro abas de um perfil temporário](Abas.png)
 
 Em **Monitor**, a interface acompanha os perfis ativos e as sessões do terminal detectadas. Selecione o nome do perfil para abrir sua visualização padrão ou clique diretamente em uma imagem para entrar na aba correspondente. **Esc** retorna ao monitor. Um perfil com o modo de abas lado a lado mostra a página selecionada no painel. A seleção pode diferir da aba em primeiro plano na janela nativa.
 
-- As grades usam capturas periódicas. O app solicita até quatro miniaturas em paralelo e prioriza a que aguarda há mais tempo. Cada imagem tem até 560 × 350 pixels. O app libera as imagens ao sair da grade e não cria uma gravação em disco.
-- As consultas de abas acompanham aberturas e fechamentos. No Camoufox CLI, um pop-up sem identificador precisa ser selecionado uma vez para ficar disponível. A grade não toma o foco dessas páginas automaticamente. Para adaptadores anteriores à versão 0.8, pare e reabra o perfil para carregar o suporte à captura por aba.
+- As grades usam capturas periódicas. O app solicita até quatro miniaturas em paralelo e prioriza a que aguarda há mais tempo. Com até quatro páginas visíveis, a imagem pode chegar a 1024 × 640 pixels. Com mais páginas, o limite é 560 × 350. Se uma captura falhar, a miniatura indica que está mostrando a última imagem recebida. O app libera as imagens ao sair da grade e não cria uma gravação em disco.
+- As consultas de abas acompanham aberturas e fechamentos. O Camoufox embutido ou headless associa automaticamente um identificador às abas abertas por links. Em janelas nativas e sessões externas do CLI, clique uma vez na aba sem identificador para conectá-la. Isso evita que o monitor troque o foco da janela por conta própria. Para adaptadores anteriores à versão 0.8, pare e reabra o perfil para carregar o suporte à captura por aba.
 - Uma sessão desconectada sai da grade. No teste local com Chrome 159 headless no macOS, o navegador recebeu SIGTERM depois de cerca de 30 segundos, inclusive em uma execução isolada de Playwright. A origem do sinal não foi identificada. Camoufox e Firefox mantiveram as prévias no teste prolongado.
 
 ## Aparência
@@ -157,7 +157,11 @@ Fechar o gerenciador mantém os processos independentes. Use **Parar** antes de 
 
 ## Proxy
 
-O app aceita HTTP, HTTPS e SOCKS5 sem credenciais nos provedores com suporte a proxy. Exemplos válidos incluem `http://127.0.0.1:8080`, `https://proxy.example.org:443` e `socks5://127.0.0.1:1080`. Um campo vazio indica conexão direta, exceto em perfis pendentes. Para liberar um perfil pendente, abra **Configurar**, informe um proxy ou confirme **Usar conexão direta** e salve.
+O app aceita HTTP, HTTPS e SOCKS5 sem credenciais nos provedores com suporte a proxy. Exemplos válidos incluem `http://127.0.0.1:8080`, `https://proxy.example.org:443` e `socks5://127.0.0.1:1080`. No editor, selecione o protocolo e digite apenas `servidor:porta`. Ao colar uma URL completa no campo, o editor identifica o protocolo. Para sair sem proxy, selecione **Direto**. O CLI continua aceitando o endereço completo.
+
+![Seletor de protocolo do proxy em um perfil de teste](Proxy.png)
+
+O Browser Use e o Skyvern ocultam o seletor, o endereço e o botão de teste. Ao migrar um perfil com proxy ou conexão pendente para um desses provedores, clique em **Usar conexão direta** para permitir a troca. Para manter o proxy, volte a um provedor compatível antes de salvar. Se preferir cancelar, o perfil original permanece intacto.
 
 **Testar** verifica a conexão até https://example.com/ com validação TLS e limite de 8 segundos. No SOCKS5, a resolução do destino é solicitada ao servidor. Para compatibilidade com o CLI, o app inicia um adaptador HTTP restrito a `127.0.0.1` em uma porta temporária e testa o caminho completo antes de abrir o navegador. O adaptador acompanha o socket da sessão e pode permanecer ativo após fechar a interface. Outros processos locais podem acessar essa porta enquanto a sessão estiver ativa. O app bloqueia a abertura em caso de falha e não tenta conexão direta.
 

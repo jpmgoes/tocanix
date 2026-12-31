@@ -81,6 +81,18 @@ impl Matrix {
         }
         best.unwrap().1
     }
+    // A profile can contain several rows of pages. Only individual pages
+    // should be constrained by the aspect ratio of a single viewport.
+    fn profiles(n: usize, width: f32, height: f32) -> Self {
+        let mut grid = Self::fit(n, width, height, 284., 62., 14.);
+        let rows = n.max(1).div_ceil(grid.cols) as f32;
+        grid.height = grid.height.max((height + grid.gap) / rows - grid.gap);
+        grid
+    }
+    fn top_offset(self, n: usize, available: f32) -> f32 {
+        let content = n.div_ceil(self.cols) as f32 * (self.height + self.gap) - self.gap;
+        ((available - content) / 2.).max(0.)
+    }
     fn draw(&self, n: usize, mut cell: impl FnMut(usize) -> Div) -> Div {
         let mut body = col().w_full().gap(px(self.gap)).flex_shrink_0();
         for start in (0..n).step_by(self.cols) {
@@ -280,6 +292,7 @@ impl Desk {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .pt(px(m.top_offset(v.tabs.len(), height - 133.)))
                 .child(m.draw(v.tabs.len(), |i| {
                     self.tile(&v.profile, &v.tabs[i], false, c, cx)
                 }))
@@ -326,7 +339,7 @@ impl Desk {
                     ),
             );
         }
-        let m = Matrix::fit(n, width, height - 86., 284., 62., 14.);
+        let m = Matrix::profiles(n, width, height - 86.);
         let body = m.draw(n, |i| {
             let p = &self.active[i];
             let key = p.key();
@@ -396,6 +409,7 @@ impl Desk {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .pt(px(sub.top_offset(selected.len(), m.height - 60.)))
                     .child(sub.draw(selected.len(), |j| self.tile(p, &selected[j], true, c, cx))),
             );
             card
@@ -415,6 +429,15 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::Matrix;
+    #[test]
+    fn two_profiles_get_two_large_previews_each() {
+        let outer = Matrix::profiles(2, 860., 604.);
+        let inner = Matrix::fit(2, outer.width - 18., outer.height - 60., 78., 23., 4.);
+        assert_eq!(outer.cols, 2);
+        assert_eq!(inner.cols, 1);
+        assert!(inner.width > 390. && inner.height > 250.);
+        assert_eq!(inner.top_offset(10, 400.), 0.);
+    }
     #[test]
     fn matrices_fit_common_counts() {
         for n in [1, 2, 3, 4, 6, 10] {

@@ -10,7 +10,7 @@ Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma
 
 ## Instalação
 
-A versão **0.8.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
+A versão **0.9.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
 
 ### Executar a partir do código
 
@@ -77,7 +77,7 @@ A barra lateral também permite alternar entre **Soft Dark**, **Soft Light** e *
 
 Abra **Monitor** na barra lateral com **⇧⌘M**. Cada perfil em execução tem um cartão. O cartão mostra a aba selecionada ou uma grade com todas as abas, conforme a escolha salva naquele perfil. Clique em uma miniatura para interagir com a página e pressione **Esc** para voltar ao monitor.
 
-![Monitor com três perfis de demonstração e quinze abas locais](docs/Monitor.png)
+![Monitor com dois perfis e quatro páginas abertas, Google, YouTube, GPUI e Wikipédia](docs/Monitor.png)
 
 No navegador integrado, use os dois ícones ao lado de **+** ou **⌘G** para alternar entre a faixa de abas e a grade. O app salva a escolha imediatamente. Abrir uma miniatura é uma ação temporária e mantém o padrão do perfil. As capturas se renovam enquanto a grade está aberta. A frequência varia com a quantidade de páginas e o tempo de captura do provedor. Veja os [detalhes e limites](docs/guia.md#monitor-e-grade-de-abas).
 
@@ -141,7 +141,7 @@ camoufox-cli --session exemplo close
 ## Dados e privacidade
 
 - **Perfis** — as preferências ficam em `~/Library/Application Support/Camoufox App/profiles.json`. A pasta `data/<id>/<navegador>/` separa cookies e armazenamento por perfil e integração. Trocar de navegador mantém os dados anteriores. Essa separação não equivale a usar contas distintas do macOS.
-- **Proxy** — o campo vazio usa conexão direta. Com um proxy HTTP, HTTPS ou SOCKS5 sem credenciais, o app testa o acesso a `https://example.com/` antes de iniciar. Se o teste falhar, a abertura é bloqueada. O teste não monitora continuamente o tráfego de uma sessão ativa.
+- **Proxy** — selecione **Direto**, **SOCKS5**, **HTTP** ou **HTTPS**. O editor exibe o campo de endereço e o botão **Testar** quando o protocolo exige um servidor. Browser Use e Skyvern ocultam esses controles. Com um proxy HTTP, HTTPS ou SOCKS5 sem credenciais, o app testa o acesso a `https://example.com/` antes de iniciar. Se o teste falhar, a abertura é bloqueada. O teste não monitora continuamente o tráfego de uma sessão ativa.
 - **Logs** — o painel mantém até 300 operações em memória e oculta teclas, URLs de navegação, endereços de proxy e caminhos locais. Revise nomes de perfis e capturas antes de compartilhar um relato de erro.
 - **Pacotes** — o catálogo consulta npm, PyPI e GitHub Releases. As instalações gerenciadas ficam em `providers/` dentro da pasta de dados do app. Evite publicar essa pasta ou o conteúdo dos perfis.
 
