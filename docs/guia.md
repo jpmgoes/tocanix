@@ -34,9 +34,15 @@ Cada combinação de perfil e navegador tem sua própria pasta. Ao mudar de nave
 
 **Acessar** sempre abre o painel da sessão atual. O painel usa capturas sucessivas e pode ter latência. A transição entre painéis e temas combina movimento e opacidade, com desfoque na ilustração e na entrada da prévia. Os três temas usam a fonte do sistema com kerning. Papel usa também Iowan Old Style nos títulos. A arte em pixels é gerada em Rust.
 
+## Idioma
+
+Use **Idioma → PT-BR** ou **Language → EN** na barra lateral. A troca atualiza campos, botões, dicas e mensagens novas. Registros anteriores conservam o texto gerado na hora da operação. A opção `--locale` dos navegadores é independente do idioma da interface.
+
 ## Provedores
 
 ![Versões, recursos e opções dos provedores](../Provedores.png)
+
+Passe o ponteiro sobre o ícone de informação à direita de cada opção para ver quando usar o provedor. A dica também está disponível em **Novo perfil**.
 
 Abra **Provedores** na barra lateral. A primeira visita consulta os registros oficiais npm, PyPI e GitHub Releases. Use **Verificar versões** para consultar novamente. Os números são versões dos pacotes de integração. No Obscura, a versão corresponde ao binário. As versões do Chrome do Mac e de binários baixados pelo fornecedor são independentes.
 
@@ -112,7 +118,7 @@ A pasta padrão é `~/Library/Application Support/Camoufox App/`.
 
 | Caminho relativo | Conteúdo |
 | --- | --- |
-| `profiles.json` | Perfis, tema e preferência de som, salvos por substituição atômica |
+| `profiles.json` | Perfis, idioma, tema e preferência de som, salvos por substituição atômica |
 | `data/<id>/<navegador>/` | Dados persistentes de cada combinação de perfil e navegador |
 | `providers/<pacote>/current.json` | Seleção da instalação gerenciada |
 | `providers/<pacote>/options.txt` | Opções padrão do provedor |

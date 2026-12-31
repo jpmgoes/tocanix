@@ -10,7 +10,7 @@ Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma
 
 ## Instalação
 
-A versão **0.4.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
+A versão **0.5.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
 
 ### Executar a partir do código
 
@@ -64,6 +64,8 @@ O script cria `Camoufox.app` na pasta do projeto, inclui o Playwright Core, gera
 | **Embutido** | Para navegar dentro do gerenciador. O painel recebe capturas sucessivas e envia cliques, teclas e rolagem. Pode haver latência. |
 | **Headless** | Para manter o navegador em segundo plano e abrir o painel com **Acessar** quando precisar. |
 
+Em **Idioma**, escolha **PT-BR** ou **EN**. A interface muda imediatamente e mantém a preferência após reiniciar. Os nomes dos perfis, os dados digitados e o idioma do navegador permanecem independentes dessa escolha.
+
 A barra lateral também permite alternar entre **Soft Dark**, **Soft Light** e **Papel**, além de silenciar os efeitos da interface sem afetar o áudio das páginas.
 
 ## Provedores
@@ -81,6 +83,8 @@ Um **provedor** é a integração que inicia e controla o navegador. O Camoufox 
 | [Skyvern](https://github.com/Skyvern-AI/skyvern) | Chrome | Sim | Não | Permite selecionar um subperfil |
 
 A tabela descreve o que os adaptadores deste app oferecem. As integrações com ferramentas de IA usam os navegadores locais. O app não executa agentes nem contrata sessões na nuvem.
+
+Passe o ponteiro sobre o **ⓘ** à direita de um provedor no editor de perfis ou no catálogo. A dica explica quando usar aquela integração. Os [ícones dos projetos](assets/providers/README.md) ficam disponíveis offline.
 
 ![Catálogo dos sete provedores com versão instalada, versão disponível e configurações](Provedores.png)
 
@@ -125,6 +129,10 @@ Ao abrir um perfil, a interface envia o pedido ao gerenciador de sessões em Rus
 | [activity.rs](src/activity.rs) e [console.rs](src/console.rs) | Registro, filtragem e exibição das operações |
 | [art.rs](src/art.rs) e [sound.rs](src/sound.rs) | Temas, ilustrações e efeitos sonoros gerados localmente |
 
+## Traduções
+
+Edite [pt-BR.json](locales/pt-BR.json) e [en.json](locales/en.json) em conjunto. O [script de compilação](build.rs) verifica se as chaves e a quantidade de marcadores `{}` coincidem. Os textos são incorporados ao executável. Execute `cargo test --locked --test locales` para conferir a troca de idioma e a compatibilidade com perfis antigos.
+
 ## Testes
 
 Para a suíte padrão, prepare o Firefox do Playwright, o Chrome do Mac e o Camoufox CLI global. O teste de bloqueio de proxy verifica os três navegadores.
@@ -144,7 +152,7 @@ CAMOUFOX_APP_HOME="$(mktemp -d /tmp/cf-test.XXXXXX)" \
 
 O teste de abertura percorre as integrações disponíveis nesse ambiente e pula o CloakBrowser sem licença. Uma pasta temporária nova não herda os provedores privados da biblioteca principal.
 
-Se a API do GitHub atingir o limite de consultas, o teste `lifecycle` pode falhar ao buscar a versão do Obscura. Para executar os demais testes, acrescente `--skip lifecycle` ao final do comando da suíte completa. Repita a verificação completa após a renovação da cota.
+Se a API do GitHub atingir o limite de consultas, o teste `registry_versions` pode falhar ao buscar a versão do Obscura. Para executar os demais testes, acrescente `--skip registry_versions` ao final do comando da suíte completa. Repita a verificação completa após a renovação da cota.
 
 ## Como contribuir
 
