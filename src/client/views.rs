@@ -11,6 +11,22 @@ mod monitor_view;
 mod server_view;
 use art::TONES;
 use gpui_component::{Icon, IconName as I, Sizable, input::Input};
+fn lazy_rows(
+    id: impl Into<ElementId>,
+    count: usize,
+    cx: &Cx,
+    draw: impl Fn(&Desk, usize, &mut Cx) -> Div + 'static,
+) -> UniformList {
+    uniform_list(
+        id,
+        count,
+        cx.processor(move |desk, range: std::ops::Range<usize>, _, cx| {
+            range.map(|i| draw(desk, i, cx)).collect()
+        }),
+    )
+    .size_full()
+}
+
 fn row() -> Div {
     div().flex().flex_row().items_center()
 }
@@ -442,7 +458,7 @@ impl Desk {
             .flex_shrink_0()
             .border_1()
             .border_color(bg)
-            .child(img(self.art.icons[&tone].clone()).size(px(n * 0.78)))
+            .child(img(self.art.icon(tone)).size(px(n * 0.78)))
             .text_color(c.fg)
     }
     fn sidebar(&self, c: Palette, cx: &mut Cx) -> Div {
@@ -467,7 +483,7 @@ impl Desk {
                     .px_2()
                     .gap_2()
                     .mb(px(17.))
-                    .child(img(self.art.icons[&TONES[0]].clone()).size(px(36.)))
+                    .child(img(self.art.icon(TONES[0])).size(px(36.)))
                     .child(title(l::brand(), 20., c.fg)),
             )
             .child(
@@ -507,8 +523,8 @@ impl Desk {
                 .when(chosen, |b| b.bg(c.tint))
                 .child(library_item(
                     icon(symbol, fg),
-                    title(name, 14., fg),
-                    label(count.to_string(), 13., fg),
+                    title(name, if count >= 10000 { 12.5 } else { 14. }, fg).truncate(),
+                    label(count.to_string(), 13., fg).flex_shrink_0(),
                 )),
             );
         }
@@ -596,40 +612,42 @@ impl Desk {
                     label(l::log_shortcut(), 12., c.muted),
                 )),
         );
-        let mut quick = col()
-            .id("quick")
-            .overflow_y_scroll()
-            .min_h_0()
-            .flex_1()
-            .gap_1();
-        for p in &self.active {
-            let profile = p.clone();
-            let chosen = viewing.as_ref() == Some(&p.key());
-            quick = quick.child(
-                button(format!("quick-{}", p.key()), c, cx, move |s, w, cx| {
-                    s.watch(profile.clone(), w, cx)
-                })
-                .h(px(40.))
-                .when(chosen, |b| b.bg(c.hover))
-                .child(library_item(
-                    self.portrait(p.tone(), 25., c),
-                    label(p.name.clone(), 14., c.fg)
-                        .truncate()
-                        .overflow_hidden(),
-                    dot(c.green),
-                )),
-            );
-        }
-        if self.active.is_empty() {
-            quick = quick.child(
+        let quick = col().min_h_0().flex_1().overflow_hidden();
+        let quick = if self.active.is_empty() {
+            quick.child(
                 div()
                     .px_3()
                     .text_size(px(13.))
                     .line_height(px(19.))
                     .text_color(c.muted)
                     .child(l::quick_help()),
-            );
-        }
+            )
+        } else {
+            quick.child(lazy_rows(
+                "quick",
+                self.active.len(),
+                cx,
+                move |desk, i, cx| {
+                    let p = &desk.active[i];
+                    let profile = p.clone();
+                    let chosen = viewing.as_ref() == Some(&p.key());
+                    col().w_full().h(px(44.)).child(
+                        button(format!("quick-{}", p.key()), c, cx, move |s, w, cx| {
+                            s.watch(profile.clone(), w, cx)
+                        })
+                        .h(px(40.))
+                        .when(chosen, |b| b.bg(c.hover))
+                        .child(library_item(
+                            desk.portrait(p.tone(), 25., c),
+                            label(p.name.clone(), 14., c.fg)
+                                .truncate()
+                                .overflow_hidden(),
+                            dot(c.green),
+                        )),
+                    )
+                },
+            ))
+        };
         side = side
             .child(div().bg(c.line).h(px(1.)).mx_2().my(px(12.)))
             .child(
@@ -855,35 +873,192 @@ impl Desk {
                 ),
         )
     }
-    fn list(&self, c: Palette, cx: &mut Cx) -> Div {
+    fn profile_row(&self, p: &Profile, c: Palette, dock: f32, cx: &mut Cx) -> Div {
+        let key = p.key();
+        let active = self.active(p);
+        let is_busy = self.pending.contains(&key);
+        let q = p.clone();
+        let r = p.clone();
+        let mut actions = row().w(px(178.)).justify_end().gap_2().flex_shrink_0();
+        if is_busy {
+            actions = actions
+                .child(busy(format!("loading-{key}"), c))
+                .child(label(
+                    if active {
+                        l::wait()
+                    } else if !p.proxy.is_empty() {
+                        l::checking()
+                    } else {
+                        l::opening()
+                    },
+                    13.,
+                    c.accent,
+                ));
+        } else {
+            if !p.external {
+                actions = actions.child(
+                    button(format!("opts-{key}"), c, cx, move |s, w, cx| {
+                        if active {
+                            s.stop(q.clone())
+                        } else {
+                            s.edit(Some(q.clone()), w, cx)
+                        }
+                    })
+                    .px_2()
+                    .child(if active {
+                        title(l::stop(), 13., c.red).into_any_element()
+                    } else {
+                        icon(I::Settings2, c.muted).into_any_element()
+                    }),
+                );
+            }
+            actions = actions.child(
+                button(format!("go-{key}"), c, cx, move |s, w, cx| {
+                    if active {
+                        s.watch(r.clone(), w, cx)
+                    } else if r.proxy_pending {
+                        s.edit(Some(r.clone()), w, cx);
+                    } else {
+                        s.start(r.clone())
+                    }
+                })
+                .bg(if active { c.tint } else { c.bg })
+                .border_1()
+                .border_color(c.line)
+                .w(px(112.))
+                .px(px(6.))
+                .child(action_icon(
+                    if active {
+                        I::ArrowRight
+                    } else if p.mode == Mode::Window {
+                        I::ExternalLink
+                    } else if p.mode == Mode::Inside {
+                        I::PanelLeft
+                    } else {
+                        I::EyeOff
+                    },
+                    c.muted,
+                    title(
+                        if active {
+                            l::access()
+                        } else if p.proxy_pending {
+                            l::configure()
+                        } else {
+                            l::open()
+                        },
+                        14.,
+                        if active { c.accent } else { c.fg },
+                    ),
+                )),
+            );
+        }
+        let info = if p.external {
+            l::cli_session()
+        } else {
+            p.mode.label()
+        };
+        let proxy = if p.external {
+            l::external()
+        } else if p.proxy_pending {
+            l::pending_connection()
+        } else if p.proxy.is_empty() {
+            l::direct()
+        } else if p.proxy.starts_with("socks5") {
+            "SOCKS5"
+        } else if p.proxy.starts_with("https:") {
+            "HTTPS"
+        } else {
+            "HTTP"
+        };
+        let tags = p.labels();
+        row()
+            .w_full()
+            .flex_shrink_0()
+            .h(px(84. - 13. * dock))
+            .rounded(px(14.))
+            .border_1()
+            .border_color(c.line)
+            .bg(c.card)
+            .px(px(17.))
+            .gap(px(13.))
+            .child(self.portrait(p.tone(), 46., c))
+            .child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(3.))
+                    .child(
+                        row()
+                            .gap_2()
+                            .min_w_0()
+                            .child(title(p.name.clone(), 16., c.fg).truncate().min_w_0())
+                            .overflow_hidden()
+                            .children(tags.iter().take(3).map(|t| tag_badge(t, c)))
+                            .when(tags.len() > 3, |r| {
+                                r.child(badge(&format!("+{}", tags.len() - 3), c))
+                            })
+                            .when(!p.note.is_empty() && !p.legacy_label(), |r| {
+                                r.child(label(p.note.clone(), 12., c.muted).truncate().min_w_0())
+                            }),
+                    )
+                    .child(
+                        row()
+                            .gap_2()
+                            .child(label(p.engine.display(), 13., c.muted))
+                            .child(label("·", 13., c.muted))
+                            .child(label(info, 13., c.muted).truncate()),
+                    ),
+            )
+            .child(div().w(px(72.)).child(badge(proxy, c)))
+            .child(
+                row()
+                    .w(px(110.))
+                    .gap_2()
+                    .child(dot(if is_busy {
+                        c.accent
+                    } else if active {
+                        c.green
+                    } else {
+                        c.muted
+                    }))
+                    .child(label(
+                        if is_busy {
+                            l::busy()
+                        } else if active {
+                            l::running()
+                        } else {
+                            l::stopped()
+                        },
+                        13.,
+                        if is_busy {
+                            c.accent
+                        } else if active {
+                            c.green
+                        } else {
+                            c.muted
+                        },
+                    )),
+            )
+            .child(actions)
+    }
+    fn list(&mut self, c: Palette, cx: &mut Cx) -> Div {
         let dock = self.logs.progress();
         let query = text(&self.search, cx).to_lowercase();
-        let mut profiles = self.lib.profiles.clone();
-        profiles.extend(self.active.iter().filter(|p| p.external).cloned());
-        profiles.retain(|p| {
-            (match self.filter {
-                1 => self.active(p),
-                2 => p.external,
-                _ => true,
-            }) && format!(
-                "{} {} {} {} {}",
-                p.name,
-                p.engine.display(),
-                p.id,
-                p.labels().join(" "),
-                p.note
-            )
-            .to_lowercase()
-            .contains(&query)
-        });
-        let mut rows = col()
-            .id("list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .gap(px(10.))
-            .pb_4();
-        if profiles.is_empty() {
+        if self
+            .matches
+            .as_ref()
+            .is_none_or(|m| m.filter != self.filter || m.query != query)
+        {
+            self.matches = Some(ProfileRows::new(
+                &self.lib.profiles,
+                &self.active,
+                self.filter,
+                &query,
+            ));
+        }
+        let total = self.matches.as_ref().unwrap().indices.len();
+        let rows = col().flex_1().min_h_0().overflow_hidden();
+        let rows = if total == 0 {
             let msg = if !query.is_empty() {
                 l::no_matches()
             } else if self.filter == 2 {
@@ -891,7 +1066,7 @@ impl Desk {
             } else {
                 l::no_running()
             };
-            rows = rows.child(
+            rows.child(
                 col()
                     .h(px(150.))
                     .items_center()
@@ -899,181 +1074,21 @@ impl Desk {
                     .gap_3()
                     .child(icon(I::Inbox, c.muted))
                     .child(label(msg, 14., c.muted)),
-            );
-        }
-        let total = profiles.len();
-        for p in profiles {
-            let key = p.key();
-            let active = self.active(&p);
-            let is_busy = self.pending.contains(&key);
-            let q = p.clone();
-            let r = p.clone();
-            let mut actions = row().w(px(178.)).justify_end().gap_2().flex_shrink_0();
-            if is_busy {
-                actions = actions
-                    .child(busy(format!("loading-{key}"), c))
-                    .child(label(
-                        if active {
-                            l::wait()
-                        } else if !p.proxy.is_empty() {
-                            l::checking()
-                        } else {
-                            l::opening()
-                        },
-                        13.,
-                        c.accent,
-                    ));
-            } else {
-                if !p.external {
-                    actions = actions.child(
-                        button(format!("opts-{key}"), c, cx, move |s, w, cx| {
-                            if active {
-                                s.stop(q.clone())
-                            } else {
-                                s.edit(Some(q.clone()), w, cx)
-                            }
-                        })
-                        .px_2()
-                        .child(if active {
-                            title(l::stop(), 13., c.red).into_any_element()
-                        } else {
-                            icon(I::Settings2, c.muted).into_any_element()
-                        }),
-                    );
-                }
-                actions = actions.child(
-                    button(format!("go-{key}"), c, cx, move |s, w, cx| {
-                        if active {
-                            s.watch(r.clone(), w, cx)
-                        } else if r.proxy_pending {
-                            s.edit(Some(r.clone()), w, cx);
-                        } else {
-                            s.start(r.clone())
-                        }
-                    })
-                    .bg(if active { c.tint } else { c.bg })
-                    .border_1()
-                    .border_color(c.line)
-                    .w(px(112.))
-                    .px(px(6.))
-                    .child(action_icon(
-                        if active {
-                            I::ArrowRight
-                        } else if p.mode == Mode::Window {
-                            I::ExternalLink
-                        } else if p.mode == Mode::Inside {
-                            I::PanelLeft
-                        } else {
-                            I::EyeOff
-                        },
-                        c.muted,
-                        title(
-                            if active {
-                                l::access()
-                            } else if p.proxy_pending {
-                                l::configure()
-                            } else {
-                                l::open()
-                            },
-                            14.,
-                            if active { c.accent } else { c.fg },
-                        ),
-                    )),
-                );
-            }
-            let info = if p.external {
-                l::cli_session()
-            } else {
-                p.mode.label()
-            };
-            let proxy = if p.external {
-                l::external()
-            } else if p.proxy_pending {
-                l::pending_connection()
-            } else if p.proxy.is_empty() {
-                l::direct()
-            } else if p.proxy.starts_with("socks5") {
-                "SOCKS5"
-            } else if p.proxy.starts_with("https:") {
-                "HTTPS"
-            } else {
-                "HTTP"
-            };
-            rows = rows.child(
-                row()
-                    .flex_shrink_0()
-                    .h(px(84. - 13. * dock))
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_color(c.line)
-                    .bg(c.card)
-                    .px(px(17.))
-                    .gap(px(13.))
-                    .child(self.portrait(p.tone(), 46., c))
-                    .child(
-                        col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(3.))
-                            .child(
-                                row()
-                                    .gap_2()
-                                    .min_w_0()
-                                    .child(title(p.name.clone(), 16., c.fg).truncate().min_w_0())
-                                    .overflow_hidden()
-                                    .children(p.labels().iter().take(3).map(|t| tag_badge(t, c)))
-                                    .when(p.labels().len() > 3, |r| {
-                                        r.child(badge(&format!("+{}", p.labels().len() - 3), c))
-                                    })
-                                    .when(!p.note.is_empty() && !p.legacy_label(), |r| {
-                                        r.child(
-                                            label(p.note.clone(), 12., c.muted)
-                                                .truncate()
-                                                .min_w_0(),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                row()
-                                    .gap_2()
-                                    .child(label(p.engine.display(), 13., c.muted))
-                                    .child(label("·", 13., c.muted))
-                                    .child(label(info, 13., c.muted).truncate()),
-                            ),
-                    )
-                    .child(div().w(px(72.)).child(badge(proxy, c)))
-                    .child(
-                        row()
-                            .w(px(110.))
-                            .gap_2()
-                            .child(dot(if is_busy {
-                                c.accent
-                            } else if active {
-                                c.green
-                            } else {
-                                c.muted
-                            }))
-                            .child(label(
-                                if is_busy {
-                                    l::busy()
-                                } else if active {
-                                    l::running()
-                                } else {
-                                    l::stopped()
-                                },
-                                13.,
-                                if is_busy {
-                                    c.accent
-                                } else if active {
-                                    c.green
-                                } else {
-                                    c.muted
-                                },
-                            )),
-                    )
-                    .child(actions),
-            );
-        }
+            )
+        } else {
+            let id = SharedString::from(format!("library-{}-{query}", self.filter));
+            rows.child(lazy_rows(id, total, cx, move |desk, i, cx| {
+                let index = desk.matches.as_ref().unwrap().indices[i];
+                let profiles = &desk.lib.profiles;
+                let p = profiles
+                    .get(index)
+                    .unwrap_or_else(|| &desk.active[index - profiles.len()]);
+                col()
+                    .w_full()
+                    .h(px(94. - 13. * dock))
+                    .child(desk.profile_row(p, c, dock, cx))
+            }))
+        };
         col()
             .size_full()
             .gap(px(20. - 6. * dock))
@@ -1431,95 +1446,99 @@ impl Desk {
                     ),
             )
     }
+    fn log_row(&self, line: &activity::Entry, c: Palette) -> Div {
+        use activity::Status;
+        let color = match line.status {
+            Status::Ok(_) => c.green,
+            Status::Error(_) => c.red,
+            Status::Running => c.accent,
+            Status::Info => c.muted,
+        };
+        let profile = self
+            .lib
+            .profiles
+            .iter()
+            .find(|p| p.id == line.session)
+            .map(|p| p.name.as_str())
+            .unwrap_or(&line.session);
+        let msg = if line.message.contains("<id>") {
+            line.message.replace("<id>", &line.session)
+        } else {
+            line.message.clone()
+        };
+        row()
+            .w_full()
+            .flex_shrink_0()
+            .items_start()
+            .gap_2()
+            .py(px(7.))
+            .px_2()
+            .border_b_1()
+            .border_color(c.line)
+            .child(
+                label(line.time.clone(), 11., c.muted)
+                    .font_family("Menlo")
+                    .w(px(62.))
+                    .flex_shrink_0(),
+            )
+            .child(
+                title(
+                    line.source.clone(),
+                    12.,
+                    if line.source == "CLI" {
+                        c.accent
+                    } else {
+                        c.muted
+                    },
+                )
+                .w(px(70.))
+                .flex_shrink_0(),
+            )
+            .child(
+                label(profile.to_string(), 12., c.fg)
+                    .w(px(98.))
+                    .truncate()
+                    .flex_shrink_0(),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.))
+                    .font_family("Menlo")
+                    .line_height(px(17.))
+                    .text_color(c.fg)
+                    .child(msg),
+            )
+            .child(
+                row()
+                    .w(px(115.))
+                    .justify_end()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .when(line.status == Status::Running, |r| {
+                        r.child(busy(format!("op-{}", line.id), c))
+                    })
+                    .child(label(line.result(), 11., color)),
+            )
+    }
     fn log_panel(&self, c: Palette, cx: &mut Cx) -> Div {
-        use camoufox_app::activity::Status;
         let paused = self.logs.frozen.is_some();
         let only = self.logs.cli_only;
-        let mut list = col()
-            .id("events")
-            .track_scroll(&self.logs.scroll)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
-        if self.logs.entries().next().is_none() {
-            list = list.child(label(l::awaiting(), 13., c.muted).m_4());
-        }
-        for line in self.logs.entries() {
-            let color = match line.status {
-                Status::Ok(_) => c.green,
-                Status::Error(_) => c.red,
-                Status::Running => c.accent,
-                Status::Info => c.muted,
-            };
-            let profile = self
-                .lib
-                .profiles
-                .iter()
-                .find(|p| p.id == line.session)
-                .map(|p| p.name.as_str())
-                .unwrap_or(&line.session);
-            let msg = if line.message.contains("<id>") {
-                line.message.replace("<id>", &line.session)
-            } else {
-                line.message.clone()
-            };
-            list = list.child(
-                row()
-                    .flex_shrink_0()
-                    .items_start()
-                    .gap_2()
-                    .py(px(7.))
-                    .px_2()
-                    .border_b_1()
-                    .border_color(c.line)
-                    .child(
-                        label(line.time.clone(), 11., c.muted)
-                            .font_family("Menlo")
-                            .w(px(62.))
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        title(
-                            line.source.clone(),
-                            12.,
-                            if line.source == "CLI" {
-                                c.accent
-                            } else {
-                                c.muted
-                            },
-                        )
-                        .w(px(70.))
-                        .flex_shrink_0(),
-                    )
-                    .child(
-                        label(profile.to_string(), 12., c.fg)
-                            .w(px(98.))
-                            .truncate()
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.))
-                            .font_family("Menlo")
-                            .line_height(px(17.))
-                            .text_color(c.fg)
-                            .child(msg),
-                    )
-                    .child(
-                        row()
-                            .w(px(115.))
-                            .justify_end()
-                            .gap_1()
-                            .flex_shrink_0()
-                            .when(line.status == Status::Running, |r| {
-                                r.child(busy(format!("op-{}", line.id), c))
-                            })
-                            .child(label(line.result(), 11., color)),
-                    ),
-            );
-        }
+        let list = col().flex_1().min_h_0().overflow_hidden();
+        let list = if self.logs.scroll.item_count() == 0 {
+            list.child(label(l::awaiting(), 13., c.muted).m_4())
+        } else {
+            list.child(
+                gpui::list(
+                    self.logs.scroll.clone(),
+                    cx.processor(move |desk, i, _, _| {
+                        desk.log_row(desk.logs.entry(i), c).into_any_element()
+                    }),
+                )
+                .size_full(),
+            )
+        };
         col()
             .size_full()
             .bg(c.rail)
@@ -1545,7 +1564,7 @@ impl Desk {
                     .child(
                         button("cli-only", c, cx, |s, _, _| {
                             s.logs.cli_only = !s.logs.cli_only;
-                            s.logs.scroll.set_offset(point(px(0.), px(0.)));
+                            s.logs.sync_list(true);
                         })
                         .h(px(29.))
                         .bg(if only { c.tint } else { c.card })
@@ -1618,72 +1637,85 @@ impl Desk {
             );
         }
     }
-    fn viewer(&self, v: &Viewer, c: Palette, w: &Window, cx: &mut Cx) -> Div {
-        let mut strip = row()
-            .id("tab-strip")
-            .track_scroll(&v.strip)
-            .overflow_x_scroll()
-            .flex_1()
-            .min_w_0()
-            .gap(px(4.))
-            .py_1();
-        for tab in &v.tabs {
-            let idx = tab.index;
-            let on = idx == v.index;
-            let agent = self.cursors.get(&v.profile, tab.tab.as_deref());
-            let hint = tab.caption();
-            let caption = hint.clone();
-            let fg = if on { c.accent } else { c.muted };
-            strip = strip.child(
-                row()
-                    .w(px(168.))
-                    .h(px(34.))
-                    .flex_shrink_0()
-                    .rounded(px(10.))
-                    .px(px(3.))
-                    .border_1()
-                    .border_color(agent.map(|a| a.color()).unwrap_or(if on {
-                        shade(c.accent, 0.4)
-                    } else {
-                        c.line
-                    }))
-                    .bg(if on { c.tint } else { c.card })
-                    .child(
-                        button(format!("tab-{idx}"), c, cx, move |s, w, cx| {
-                            s.tab_command("switch", idx, w, cx)
-                        })
+    fn tab_button(&self, v: &Viewer, tab: &session::Tab, c: Palette, cx: &mut Cx) -> Div {
+        let idx = tab.index;
+        let on = idx == v.index;
+        let agent = self.cursors.get(&v.profile, tab.tab.as_deref());
+        let hint = tab.caption();
+        let caption = hint.clone();
+        let fg = if on { c.accent } else { c.muted };
+
+        row()
+            .w(px(168.))
+            .h(px(34.))
+            .flex_shrink_0()
+            .rounded(px(10.))
+            .px(px(3.))
+            .border_1()
+            .border_color(agent.map(|a| a.color()).unwrap_or(if on {
+                shade(c.accent, 0.4)
+            } else {
+                c.line
+            }))
+            .bg(if on { c.tint } else { c.card })
+            .child(
+                button(format!("tab-{idx}"), c, cx, move |s, w, cx| {
+                    s.tab_command("switch", idx, w, cx)
+                })
+                .flex_1()
+                .flex_shrink()
+                .min_w_0()
+                .px(px(5.))
+                .h(px(28.))
+                .child(icon(I::Globe, fg))
+                .child(
+                    label(caption, 12.5, if on { c.fg } else { c.muted })
                         .flex_1()
-                        .flex_shrink()
-                        .min_w_0()
-                        .px(px(5.))
-                        .h(px(28.))
-                        .child(icon(I::Globe, fg))
-                        .child(
-                            label(caption, 12.5, if on { c.fg } else { c.muted })
-                                .flex_1()
-                                .truncate(),
-                        )
-                        .tooltip(move |w, cx| {
-                            gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
-                        }),
-                    )
-                    .child(
-                        button(format!("tab-close-{idx}"), c, cx, move |s, w, cx| {
-                            s.tab_command("close_tab", idx, w, cx)
-                        })
-                        .size(px(23.))
-                        .px_0()
-                        .child(Icon::new(I::Close).with_size(px(13.)).text_color(c.muted))
-                        .tooltip(|w, cx| {
-                            gpui_component::tooltip::Tooltip::new(l::tab_close()).build(w, cx)
-                        }),
-                    ),
-            );
-        }
+                        .truncate(),
+                )
+                .tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
+                }),
+            )
+            .child(
+                button(format!("tab-close-{idx}"), c, cx, move |s, w, cx| {
+                    s.tab_command("close_tab", idx, w, cx)
+                })
+                .size(px(23.))
+                .px_0()
+                .child(Icon::new(I::Close).with_size(px(13.)).text_color(c.muted))
+                .tooltip(|w, cx| {
+                    gpui_component::tooltip::Tooltip::new(l::tab_close()).build(w, cx)
+                }),
+            )
+    }
+    fn viewer(&self, v: &Viewer, c: Palette, w: &Window, cx: &mut Cx) -> Div {
+        let strip = if v.grid() {
+            None
+        } else {
+            Some(
+                gpui_component::h_virtual_list(
+                    cx.entity(),
+                    ("tab-strip", v.epoch),
+                    v.widths.clone(),
+                    move |desk, range, _, cx| {
+                        let view = desk.viewer.as_ref().unwrap();
+                        range
+                            .map(|i| desk.tab_button(view, &view.tabs[i], c, cx))
+                            .collect()
+                    },
+                )
+                .track_scroll(&v.strip)
+                .gap(px(4.))
+                .h(px(34.))
+                .flex_1()
+                .min_w_0(),
+            )
+        };
         let tabs = row()
             .gap_1()
             .flex_shrink_0()
-            .when(!v.grid(), |r| r.child(strip))
+            .children(strip)
             .when(v.grid(), |r| {
                 r.child(title(l::grid_tabs(), 15., c.fg))
                     .child(badge(&l::tab_total(v.tabs.len()), c))
@@ -1893,7 +1925,8 @@ impl Desk {
 }
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Cx) -> impl IntoElement {
-        self.sync_icons(w);
+        self.art.begin_frame(w);
+        self.board.viewport.begin_frame();
         let t = ease(self.transition);
         let f = ease(self.theme_at);
         let log_t = self.logs.progress();

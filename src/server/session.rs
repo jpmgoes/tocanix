@@ -1,5 +1,6 @@
 use crate::activity::{self, Trace};
 use crate::locale as l;
+use crate::shared::protocol;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
@@ -121,6 +122,75 @@ pub fn discover() -> Vec<Profile> {
     profiles.sort_by_key(|p| p.id.clone());
     profiles
 }
+/// Avoid serializing the whole library and probing one socket per dormant
+/// profile on every poll. Only live sockets are candidates for a connection.
+pub fn scan(previous: Option<protocol::Revision>) -> Result<protocol::Snapshot> {
+    use std::{collections::HashMap, sync::Mutex};
+    struct Cache {
+        revision: protocol::Revision,
+        profiles: Vec<Profile>,
+        by_id: HashMap<String, usize>,
+    }
+    static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+    let mut locked = CACHE.lock().unwrap();
+    let root = root();
+    let meta = fs::metadata(root.join("profiles.json"))?;
+    let revision = (meta.ino(), meta.ctime(), meta.ctime_nsec(), meta.len());
+    if locked
+        .as_ref()
+        .is_none_or(|cache| cache.revision != revision)
+    {
+        let profiles = Library::read()?.profiles;
+        let by_id = profiles
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.id.clone(), i))
+            .collect();
+        *locked = Some(Cache {
+            revision,
+            profiles,
+            by_id,
+        });
+    }
+    let cache = locked.as_ref().unwrap();
+    let mut live = vec![];
+    let mut external = discover();
+    external.retain(|p| {
+        if let Some(&i) = cache.by_id.get(&p.id)
+            && cache.profiles[i].engine == Engine::Camoufox
+        {
+            live.push(i);
+            return false;
+        }
+        true
+    });
+    for entry in fs::read_dir(&root)?.flatten() {
+        let filename = entry.file_name();
+        let Some(name) = filename.to_str().filter(|n| n.ends_with(".sock")) else {
+            continue;
+        };
+        // Saved profile IDs have the fixed form cf-<16 hex digits>.
+        let Some(&i) = name.get(..19).and_then(|id| cache.by_id.get(id)) else {
+            continue;
+        };
+        let p = &cache.profiles[i];
+        if p.engine != Engine::Camoufox && p.socket() == entry.path() && p.live() {
+            live.push(i);
+        }
+    }
+    live.sort_unstable();
+    let running = live
+        .into_iter()
+        .map(|i| cache.profiles[i].clone())
+        .chain(external)
+        .collect();
+    Ok(protocol::Snapshot {
+        revision,
+        running,
+        changed: (previous != Some(revision)).then(|| cache.profiles.clone()),
+    })
+}
+
 pub fn root() -> PathBuf {
     env::var_os("CAMOUFOX_APP_HOME")
         .map(PathBuf::from)

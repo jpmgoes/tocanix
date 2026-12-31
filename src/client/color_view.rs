@@ -25,32 +25,6 @@ fn handle(x: f32, y: f32, color: u32) -> Div {
         .shadow(vec![shadow(shade(rgb(0x101020), 0.75), 1., 3.)])
 }
 impl Desk {
-    pub fn sync_icons(&mut self, w: &mut Window) {
-        // Retain one texture per color in use, including the live preview.
-        let tones = TONES
-            .into_iter()
-            .chain(self.lib.profiles.iter().map(Profile::tone))
-            .chain(self.active.iter().map(Profile::tone))
-            .chain(self.viewer.iter().map(|v| v.profile.tone()))
-            .chain(self.editor.iter().map(Editor::preview));
-        let icons = &mut self.art.icons;
-        let last = tones.clone().count();
-        for tone in tones.clone() {
-            icons
-                .entry(tone)
-                .or_insert_with(|| texture(art::fox(tone, 8)));
-        }
-        if icons.len() > last {
-            let keep: HashSet<_> = tones.collect();
-            icons.retain(|color, image| {
-                if keep.contains(color) {
-                    return true;
-                }
-                let _ = w.drop_image(image.clone());
-                false
-            });
-        }
-    }
     pub fn picker(&self) -> Option<&Picker> {
         self.editor.as_ref()?.picker.as_ref()
     }

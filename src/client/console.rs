@@ -5,7 +5,8 @@ use std::collections::VecDeque;
 pub struct Console {
     pub visible: bool,
     pub cli_only: bool,
-    pub scroll: ScrollHandle,
+    pub scroll: ListState,
+    indices: Vec<usize>,
     pub rows: VecDeque<Entry>,
     pub frozen: Option<VecDeque<Entry>>,
     receiver: Receiver<Entry>,
@@ -20,7 +21,8 @@ impl Console {
             receiver,
             visible: false,
             cli_only: false,
-            scroll: Default::default(),
+            scroll: ListState::new(0, ListAlignment::Top, px(50.)),
+            indices: vec![],
             rows: Default::default(),
             frozen: None,
             changed: Instant::now(),
@@ -38,14 +40,39 @@ impl Console {
             }
             refresh = true;
         }
+        if refresh && self.frozen.is_none() {
+            self.sync_list(false);
+        }
         refresh && self.visible && self.frozen.is_none()
+    }
+    // Log messages can wrap, so let GPUI measure only the visible rows.
+    pub fn sync_list(&mut self, reset: bool) {
+        let rows = self.frozen.as_ref().unwrap_or(&self.rows);
+        self.indices.clear();
+        self.indices.extend(
+            rows.iter()
+                .enumerate()
+                .filter(|(_, e)| !self.cli_only || e.source == "CLI")
+                .map(|(i, _)| i),
+        );
+        if reset {
+            self.scroll.reset(self.indices.len());
+        } else {
+            let top = self.scroll.logical_scroll_top();
+            self.scroll
+                .splice(0..self.scroll.item_count(), self.indices.len());
+            self.scroll.scroll_to(top);
+        }
+    }
+    pub fn entry(&self, i: usize) -> &Entry {
+        &self.frozen.as_ref().unwrap_or(&self.rows)[self.indices[i]]
     }
     pub fn toggle(&mut self) {
         self.from = self.progress();
         self.visible = !self.visible;
         self.changed = Instant::now();
         if self.visible {
-            self.scroll.set_offset(point(px(0.), px(0.)));
+            self.sync_list(true);
         }
     }
     pub fn progress(&self) -> f32 {
@@ -58,7 +85,7 @@ impl Console {
             Some(self.rows.clone())
         };
         if self.frozen.is_none() {
-            self.scroll.set_offset(point(px(0.), px(0.)));
+            self.sync_list(true);
         }
     }
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {

@@ -10,7 +10,7 @@ Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma
 
 ## Instalação
 
-A versão **0.10.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
+A versão **0.11.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
 
 ### Executar a partir do código
 
@@ -88,6 +88,14 @@ Cada agente pode controlar uma aba pelo CLI do projeto e escolher seu nome e sua
 ![Seis cursores no Monitor, três no Camoufox e três no Firefox](docs/Agentes.png)
 
 No teste da imagem, seis agentes inspecionaram suas abas, clicaram no campo e escolheram dois temas cada um. Um script executou as seis sequências de busca em paralelo. Os títulos de destino confirmaram as 12 pesquisas na Wikipédia.
+
+### Listas e grades virtualizadas
+
+A biblioteca, o acesso rápido, o catálogo de provedores e as grades usam `uniform_list` do GPUI. O cliente monta as linhas visíveis e uma linha de medição. A faixa de abas usa `h_virtual_list` e os logs usam `ListState` para acomodar mensagens de alturas diferentes. Os ícones de cores personalizadas são gerados sob demanda.
+
+O Monitor verifica a área visível de cada grade, inclusive dentro dos cartões. Quando uma prévia sai da tela, o cliente libera a imagem e deixa de agendar capturas para ela. As abas seguem abertas. As consultas periódicas continuam detectando sessões externas e só voltam a enviar a lista de perfis salvos quando o arquivo muda. A biblioteca completa permanece disponível em memória para buscas.
+
+Ao atualizar para 0.11.0, atualize também o servidor da VPS. A versão do protocolo precisa coincidir nas duas máquinas.
 
 ## CLI para agentes
 
@@ -199,6 +207,7 @@ cargo build --locked --no-default-features --features desktop --bin camoufox-app
 | Onde começar | Responsabilidade |
 | --- | --- |
 | [Cliente](src/client/main.rs) e [telas](src/client/views.rs) | Janela GPUI, biblioteca, editor, navegação e atalhos |
+| [Filtro da biblioteca](src/client/profile_rows.rs) | Índices de perfis reutilizados entre quadros da interface |
 | [Monitor](src/client/monitor.rs) e [grades](src/client/monitor_view.rs) | Agenda de atualização, imagens em memória e disposição das miniaturas |
 | [Agentes](src/server/agents.rs) e [cursores](src/client/cursors.rs) | Roteamento por aba e desenho sobre as prévias |
 | [Servidor selecionado](src/client/server.rs) | Destino SSH, autenticação externa e troca de biblioteca |

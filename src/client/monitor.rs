@@ -5,6 +5,37 @@ use session::Tab;
 use std::sync::atomic::Ordering;
 
 pub type Key = (String, String);
+
+// GPUI also constructs a measurement row. Register actual prepainted cells
+// only, intersecting the masks of both the inner grid and the outer board.
+#[derive(Default)]
+pub struct Viewport {
+    shown: std::rc::Rc<std::cell::RefCell<HashMap<String, HashSet<String>>>>,
+}
+impl Viewport {
+    pub fn begin_frame(&self) {
+        self.shown.borrow_mut().clear();
+    }
+    pub fn marker(&self, profile: String, tab: Option<String>) -> impl IntoElement {
+        let shown = self.shown.clone();
+        canvas(
+            move |bounds, window, _| {
+                if window.content_mask().bounds.intersects(&bounds) {
+                    let mut map = shown.borrow_mut();
+                    let tabs = map.entry(profile).or_default();
+                    if let Some(tab) = tab {
+                        tabs.insert(tab);
+                    }
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .size_full()
+    }
+}
+
 #[derive(Default)]
 pub struct Tile {
     pub image: Option<Texture>,
@@ -16,6 +47,7 @@ pub struct Tile {
 }
 #[derive(Default)]
 pub struct Roster {
+    pub scroll: UniformListScrollHandle,
     pub tabs: Vec<Tab>,
     pub failed: bool,
     next: Option<Instant>,
@@ -23,6 +55,7 @@ pub struct Roster {
 }
 #[derive(Default)]
 pub struct Board {
+    pub viewport: Viewport,
     pub visible: bool,
     pub rosters: HashMap<String, Roster>,
     pub tiles: HashMap<Key, Tile>,
@@ -159,6 +192,7 @@ impl Board {
         });
     }
     pub fn clear(&mut self, w: &mut Window) {
+        self.viewport.begin_frame();
         self.rosters.clear();
         self.cleanup(&HashSet::new(), w);
     }
@@ -180,19 +214,19 @@ impl Desk {
         }
         let now = Instant::now();
         let mut targets = vec![];
+        let shown = b.viewport.shown.borrow();
         if b.visible {
-            b.rosters
-                .retain(|key, _| self.active.iter().any(|p| p.key() == *key));
             let mut due = vec![];
             for p in &self.active {
                 let key = p.key();
+                let Some(tabs) = shown.get(&key) else {
+                    continue;
+                };
                 let r = b.rosters.entry(key.clone()).or_default();
                 if r.pending.is_none() && r.next.is_none_or(|time| time <= now) {
                     due.push((r.next, p, key));
                 }
-                for t in visible(&r.tabs, p.tab_grid) {
-                    targets.push((p, t.tab.clone()));
-                }
+                targets.extend(tabs.iter().map(|name| (p, name.clone())));
             }
             due.sort_by_key(|v| v.0);
             for (_, profile, key) in due.into_iter().take(3 - b.lists) {
@@ -208,14 +242,16 @@ impl Desk {
                     let _ = tx.send(Event::Board(Update::List(id, key, tabs)));
                 });
             }
-        } else if let Some(v) = viewer {
-            targets.extend(v.tabs.iter().map(|t| (&v.profile, t.tab.clone())));
+        } else if let Some(v) = viewer
+            && let Some(tabs) = shown.get(&v.profile.key())
+        {
+            targets.extend(tabs.iter().map(|name| (&v.profile, name.clone())));
         }
+        drop(shown);
         let detailed = targets.len() <= 4;
         let mut keep = HashSet::new();
         let mut due = vec![];
         for (p, name) in targets {
-            let Some(name) = name else { continue };
             let key = (p.key(), name);
             if !keep.insert(key.clone()) {
                 continue;
@@ -266,6 +302,7 @@ impl Desk {
             } else {
                 self.board.external.remove(&key);
             }
+            self.edits += 1;
             v.profile.tab_grid = grid;
             for p in self
                 .lib

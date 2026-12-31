@@ -6,12 +6,14 @@ mod cursors;
 mod ipc;
 mod monitor;
 mod server;
-use camoufox_app::shared::protocol::{Job, Request};
+use camoufox_app::shared::protocol::{Job, Request, Revision, Snapshot};
 use std::sync::atomic::{AtomicBool, Ordering};
 mod console;
 mod picker;
+mod profile_rows;
 use camoufox_app::shared as provider;
 use catalog::Catalog;
+use profile_rows::ProfileRows;
 mod sound;
 use camoufox_app::activity;
 use console::Console;
@@ -47,8 +49,7 @@ enum Event {
     Progress(Engine, String),
     Package(Engine, Outcome),
     Navigating(u64, bool),
-    Scan(Vec<Profile>, Vec<String>),
-    Profiles(Vec<Profile>, Vec<Profile>),
+    Scan(u64, Option<Snapshot>),
     Launch(Profile, Outcome),
     Closed(String, Outcome),
     Check(String, String, Outcome),
@@ -89,7 +90,8 @@ struct Viewer {
     loaded: Instant,
     url: String,
     tabs: Vec<session::Tab>,
-    strip: ScrollHandle,
+    strip: gpui_component::VirtualListScrollHandle,
+    widths: std::rc::Rc<Vec<Size<Pixels>>>,
     pointer: Arc<std::sync::Mutex<Option<(u32, u32)>>>,
     cursor: CursorStyle,
     dragging: bool,
@@ -119,6 +121,10 @@ struct Desk {
     active: Vec<Profile>,
     pending: HashSet<String>,
     filter: usize,
+    matches: Option<ProfileRows>,
+    revision: Option<Revision>,
+    edits: u64,
+    scanning: bool,
     search: InputBox,
     editor: Option<Editor>,
     viewer: Option<Viewer>,
@@ -197,23 +203,18 @@ impl Desk {
                 Timer::after(Duration::from_millis(35)).await;
                 if this
                     .update_in(cx, |s, w, cx| {
-                        if !s.read_only && Instant::now() >= next {
+                        if !s.read_only && !s.scanning && Instant::now() >= next {
                             next = Instant::now() + Duration::from_millis(1250);
                             let tx = s.tx.clone();
-                            let profiles = s.lib.profiles.clone();
+                            let revision = s.revision;
+                            let edits = s.edits;
+                            s.scanning = true;
                             ipc::worker(move || {
-                                if let Ok((latest, cli, other)) =
-                                    ipc::call::<(Vec<Profile>, Vec<Profile>, Vec<String>)>(
-                                        Request::Scan,
-                                    )
-                                {
-                                    if profiles != latest {
-                                        let _ = tx.send(Event::Profiles(profiles, latest));
-                                    }
-                                    let _ = tx.send(Event::Scan(cli, other));
-                                } else if !ipc::available() {
+                                let scan = ipc::call(Request::Scan(revision)).ok();
+                                if scan.is_none() && !ipc::available() {
                                     let _ = tx.send(Event::ServerDown);
                                 }
+                                let _ = tx.send(Event::Scan(edits, scan));
                             });
                         }
                         if s.cursors.update(&s.active) {
@@ -263,6 +264,10 @@ impl Desk {
             active: vec![],
             pending: HashSet::new(),
             filter: 0,
+            matches: None,
+            revision: None,
+            edits: 0,
+            scanning: false,
             search,
             editor: None,
             viewer: None,
@@ -299,13 +304,16 @@ impl Desk {
         self.notice = Some((msg.into(), Instant::now()));
     }
     fn active(&self, p: &Profile) -> bool {
-        self.active.iter().any(|a| a.key() == p.key())
+        self.active
+            .iter()
+            .any(|a| a.id == p.id && a.engine == p.engine)
     }
     fn change_language(&mut self, language: l::Language, w: &mut Window, cx: &mut Cx) {
         if language == self.lib.language {
             return;
         }
         self.lib.language = language;
+        self.matches = None;
         language.activate();
         gpui_component::set_locale(language.code());
         self.notice = None;
@@ -345,6 +353,7 @@ impl Desk {
                 self.home(w);
                 self.servers.visible = true;
                 self.active.clear();
+                self.matches = None;
                 self.warn(l::service_down());
             }
             Event::Board(update) => self.board.update(update, w),
@@ -355,6 +364,9 @@ impl Desk {
                     .filter(|v| v.epoch == epoch && v.grid())
                 {
                     v.index = monitor::selected(&tabs);
+                    if tabs.len() != v.widths.len() {
+                        v.widths = std::rc::Rc::new(vec![size(px(168.), px(34.)); tabs.len()]);
+                    }
                     v.tabs = tabs;
                 }
             }
@@ -388,36 +400,40 @@ impl Desk {
                     v.navigating = on;
                 }
             }
-            Event::Profiles(before, after) => {
-                // Ignore scans overtaken by a local write. The next scan will retry.
-                if self.read_only || self.lib.profiles != before {
+            Event::Scan(edits, scan) => {
+                self.scanning = false;
+                // A write overtook this poll. Retry with the previous revision.
+                if self.read_only || self.edits != edits {
                     return;
                 }
-                for profile in &after {
-                    if !before.iter().any(|p| p.id == profile.id) {
-                        activity::note(Some(profile), "CLI", l::cli_created());
+                let Some(snapshot) = scan else { return };
+                self.revision = Some(snapshot.revision);
+                let mut changed = false;
+                if let Some(after) = snapshot.changed
+                    && self.lib.profiles != after
+                {
+                    self.matches = None;
+                    let existing: HashSet<_> =
+                        self.lib.profiles.iter().map(|p| p.id.as_str()).collect();
+                    for profile in &after {
+                        if !existing.contains(profile.id.as_str()) {
+                            activity::note(Some(profile), "CLI", l::cli_created());
+                        }
                     }
+                    self.lib.profiles = after;
+                    changed = true;
                 }
-                self.lib.profiles = after;
-            }
-            Event::Scan(mut cli, other) => {
-                let mut found = vec![];
-                for p in &self.lib.profiles {
-                    if let Some(i) = cli.iter().position(|q| q.key() == p.key()) {
-                        cli.remove(i);
-                        found.push(p.clone());
-                    } else if other.contains(&p.key()) {
-                        found.push(p.clone());
-                    }
-                }
+                let mut found = snapshot.running;
                 self.board
                     .external
-                    .retain(|k| cli.iter().any(|p| p.key() == *k));
-                for p in &mut cli {
+                    .retain(|k| found.iter().any(|p| p.external && p.key() == *k));
+                for p in found.iter_mut().filter(|p| p.external) {
                     p.tab_grid = self.board.external.contains(&p.key());
                 }
-                found.extend(cli);
                 if found == self.active {
+                    if changed {
+                        cx.notify();
+                    }
                     return;
                 }
                 for p in &found {
@@ -436,10 +452,12 @@ impl Desk {
                 for p in &self.active {
                     if !found.iter().any(|q| p.key() == q.key()) {
                         self.cursors.forget(&p.key());
+                        self.board.rosters.remove(&p.key());
                         activity::note(Some(p), activity::provider(p), l::disconnected());
                     }
                 }
                 self.active = found;
+                self.matches = None;
                 if self.viewer.as_ref().is_some_and(|v| {
                     !self.active(&v.profile) && !self.pending.contains(&v.profile.key())
                 }) {
@@ -453,6 +471,7 @@ impl Desk {
                     Ok(()) => {
                         self.play(Cue::Ready);
                         if !self.active(&p) {
+                            self.matches = None;
                             self.active.push(p.clone())
                         }
                         if !self.catalog.visible
@@ -474,7 +493,9 @@ impl Desk {
                 } else {
                     self.play(Cue::Close);
                     self.active.retain(|p| p.key() != key);
+                    self.matches = None;
                     self.cursors.forget(&key);
+                    self.board.rosters.remove(&key);
                     if self.viewer.as_ref().is_some_and(|v| v.profile.key() == key) {
                         self.home(w);
                     }
@@ -550,6 +571,9 @@ impl Desk {
                     v.url = url;
                 }
                 if first_frame || v.tabs.len() != tabs.len() || v.index != index {
+                    if tabs.len() != v.widths.len() {
+                        v.widths = std::rc::Rc::new(vec![size(px(168.), px(34.)); tabs.len()]);
+                    }
                     let width = f32::from(v.strip.bounds().size.width);
                     let offset = -f32::from(v.strip.offset().x);
                     let x = index as f32 * 172.;
@@ -713,7 +737,11 @@ impl Desk {
             return self.warn(l::connection_needed());
         }
         match ipc::call::<Library>(Request::Save(p.clone(), Box::new(ed.original.clone()))) {
-            Ok(lib) => self.lib.profiles = lib.profiles,
+            Ok(lib) => {
+                self.edits += 1;
+                self.lib.profiles = lib.profiles;
+                self.matches = None;
+            }
             Err(err) => return self.warn(l::save_failed(err)),
         }
         self.filter = 0;
@@ -863,7 +891,8 @@ impl Desk {
             loaded: Instant::now(),
             url: String::new(),
             tabs: vec![],
-            strip: ScrollHandle::new(),
+            strip: gpui_component::VirtualListScrollHandle::new(),
+            widths: Default::default(),
             pointer: pointer.clone(),
             cursor: CursorStyle::Arrow,
             dragging: false,

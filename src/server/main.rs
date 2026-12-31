@@ -66,16 +66,7 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
             lib.language.activate();
             json!(lib)
         }
-        Scan => {
-            let lib = Library::read()?;
-            let others = lib
-                .profiles
-                .iter()
-                .filter(|p| p.engine != session::Engine::Camoufox && p.live())
-                .map(Profile::key)
-                .collect::<Vec<_>>();
-            json!((lib.profiles, session::discover(), others))
-        }
+        Scan(revision) => json!(session::scan(revision)?),
         Save(p, expected) => json!(Library::update(
             |lib| lib.put(p, expected.as_ref().as_ref())
         )?),

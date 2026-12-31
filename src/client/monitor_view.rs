@@ -61,11 +61,15 @@ impl Matrix {
         let count = n.max(1);
         let limit = count.min(((width + gap) / (min_width + gap)).floor().max(1.) as usize);
         let mut best = None;
-        for cols in 1..=limit {
+        // Once scrolling is inevitable, fill the available columns even
+        // when the last row has gaps.
+        let min_height = min_width / 1.85 + header;
+        let overflow = count.div_ceil(limit) as f32 * (min_height + gap) > height + gap;
+        for cols in (if overflow { limit } else { 1 })..=limit {
             let rows = count.div_ceil(cols);
             let w = (width + gap) / cols as f32 - gap;
             let h = (height + gap) / rows as f32 - gap;
-            let h = h.max(min_width / 1.85 + header).min(w / 1.55 + header);
+            let h = h.max(min_height).min(w / 1.55 + header);
             let score = (w / 1.6).min(h - header) - (rows * cols - count) as f32 * 0.8;
             if best.is_none_or(|(old, _)| score > old) {
                 best = Some((
@@ -93,26 +97,28 @@ impl Matrix {
         let content = n.div_ceil(self.cols) as f32 * (self.height + self.gap) - self.gap;
         ((available - content) / 2.).max(0.)
     }
-    fn draw(&self, n: usize, mut cell: impl FnMut(usize) -> Div) -> Div {
-        let mut body = col().w_full().gap(px(self.gap)).flex_shrink_0();
-        for start in (0..n).step_by(self.cols) {
-            let mut line = row()
+    fn draw(
+        self,
+        id: impl Into<ElementId>,
+        n: usize,
+        cx: &Cx,
+        cell: impl Fn(&Desk, usize, &mut Cx) -> Div + 'static,
+    ) -> UniformList {
+        lazy_rows(id, n.div_ceil(self.cols), cx, move |desk, line, cx| {
+            let start = line * self.cols;
+            row()
                 .w_full()
                 .gap(px(self.gap))
-                .h(px(self.height))
-                .flex_shrink_0();
-            for i in start..start + self.cols {
-                line = line.child(
+                .h(px(self.height + self.gap))
+                .pb(px(self.gap))
+                .children((start..start + self.cols).map(|i| {
                     div()
                         .flex_1()
                         .min_w_0()
                         .h_full()
-                        .when(i < n, |d| d.child(cell(i))),
-                );
-            }
-            body = body.child(line);
-        }
-        body
+                        .when(i < n, |d| d.child(cell(desk, i, cx)))
+                }))
+        })
     }
 }
 impl Desk {
@@ -162,6 +168,9 @@ impl Desk {
         .rounded(px(7.))
         .overflow_hidden()
         .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(caption.clone()).build(w, cx));
+        if let Some(tab) = t.tab.as_ref() {
+            preview = preview.child(self.board.viewport.marker(p.key(), Some(tab.clone())));
+        }
         if let Some(im) = image {
             let progress = tile.and_then(|t| t.arrived).map(ease).unwrap_or(1.);
             preview = preview.child(
@@ -295,20 +304,24 @@ impl Desk {
     pub(super) fn tab_matrix(&self, v: &Viewer, w: &Window, c: Palette, cx: &mut Cx) -> Div {
         let (width, height) = self.board_size(w);
         let m = Matrix::fit(v.tabs.len(), width, height - 133., 161., 42., 10.);
-        col().flex_1().min_h_0().track_focus(&v.focus).child(
-            col()
-                .id(("tab-grid", v.epoch))
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .pt(px(m.top_offset(v.tabs.len(), height - 133.)))
-                .child(m.draw(v.tabs.len(), |i| {
-                    self.tile(&v.profile, &v.tabs[i], false, c, cx)
-                }))
-                .when(v.tabs.is_empty(), |d| {
-                    d.child(label(l::waiting_preview(), 13., c.muted))
-                }),
-        )
+        let grid = col()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .track_focus(&v.focus);
+        if v.tabs.is_empty() {
+            return grid.child(label(l::waiting_preview(), 13., c.muted));
+        }
+        grid.pt(px(m.top_offset(v.tabs.len(), height - 133.)))
+            .child(m.draw(
+                ("tab-grid", v.epoch),
+                v.tabs.len(),
+                cx,
+                move |desk, i, cx| {
+                    let view = desk.viewer.as_ref().unwrap();
+                    desk.tile(&view.profile, &view.tabs[i], false, c, cx)
+                },
+            ))
     }
     pub(super) fn profile_matrix(&self, w: &Window, c: Palette, cx: &mut Cx) -> Div {
         let (width, height) = self.board_size(w);
@@ -349,89 +362,117 @@ impl Desk {
             );
         }
         let m = Matrix::profiles(n, width, height - 86.);
-        let body = m.draw(n, |i| {
-            let p = &self.active[i];
-            let key = p.key();
-            let list = self.board.rosters.get(&key);
-            let tabs = list.map(|r| r.tabs.as_slice()).unwrap_or_default();
-            let selected = monitor::visible(tabs, p.tab_grid);
-            let profile = p.clone();
-            let mut card = col()
-                .size_full()
-                .rounded(px(14.))
-                .bg(c.card)
-                .border_1()
-                .border_color(c.line)
-                .overflow_hidden()
-                .p(px(8.))
-                .gap(px(6.))
-                .child(
-                    button(format!("open-{key}"), c, cx, move |s, w, cx| {
-                        if !s.pending.contains(&profile.key()) {
-                            s.watch(profile.clone(), w, cx);
-                            if let Some(v) = s.viewer.as_mut() {
-                                v.from_monitor = true;
-                            }
-                        }
-                    })
-                    .w_full()
-                    .px_1()
-                    .h(px(33.))
-                    .child(self.portrait(p.tone(), 26., c))
-                    .child(
-                        title(p.name.clone(), 14., c.fg)
-                            .flex_1()
-                            .min_w_0()
-                            .truncate(),
-                    )
-                    .child(label(l::tab_total(tabs.len()), 12., c.muted))
-                    .child(layout_icon(p.tab_grid, c.accent))
-                    .child(icon(I::ArrowRight, c.muted)),
-                );
-            if list.is_some_and(|r| r.failed) && !selected.is_empty() {
-                card = card.child(label(l::stale_preview(), 11., c.red));
-            }
-            if selected.is_empty() {
-                return card.child(
-                    row()
-                        .flex_1()
-                        .justify_center()
-                        .bg(c.rail)
-                        .rounded(px(9.))
-                        .gap_2()
-                        .when(list.is_some_and(|r| r.failed), |d| {
-                            d.child(label(l::unavailable_preview(), 13., c.red))
-                        })
-                        .when(list.is_none_or(|r| !r.failed), |d| {
-                            d.child(busy(format!("waiting-{key}"), c)).child(label(
-                                l::waiting_preview(),
-                                13.,
-                                c.muted,
-                            ))
-                        }),
-                );
-            }
-            let sub = Matrix::fit(selected.len(), m.width - 18., m.height - 60., 78., 23., 4.);
-            card = card.child(
-                col()
-                    .id(SharedString::from(format!("sub-{key}")))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .pt(px(sub.top_offset(selected.len(), m.height - 60.)))
-                    .child(sub.draw(selected.len(), |j| self.tile(p, &selected[j], true, c, cx))),
-            );
-            card
+        let body = m.draw("profile-grid", n, cx, move |desk, i, cx| {
+            desk.profile_card(i, m, c, cx)
         });
-        panel = panel.child(
+        panel = panel.child(col().flex_1().min_h_0().overflow_hidden().child(body));
+        panel.child(label(l::monitor_hint(), 12., c.muted))
+    }
+    fn profile_card(&self, i: usize, m: Matrix, c: Palette, cx: &mut Cx) -> Div {
+        let p = &self.active[i];
+        let key = p.key();
+        let list = self.board.rosters.get(&key);
+        let tabs = list.map(|r| r.tabs.as_slice()).unwrap_or_default();
+        let selected = monitor::visible(tabs, p.tab_grid);
+        let profile = p.clone();
+        let mut card = col()
+            .relative()
+            .child(self.board.viewport.marker(key.clone(), None))
+            .size_full()
+            .rounded(px(14.))
+            .bg(c.card)
+            .border_1()
+            .border_color(c.line)
+            .overflow_hidden()
+            .p(px(8.))
+            .gap(px(6.))
+            .child(
+                button(format!("open-{key}"), c, cx, move |s, w, cx| {
+                    if !s.pending.contains(&profile.key()) {
+                        s.watch(profile.clone(), w, cx);
+                        if let Some(v) = s.viewer.as_mut() {
+                            v.from_monitor = true;
+                        }
+                    }
+                })
+                .w_full()
+                .px_1()
+                .h(px(33.))
+                .child(self.portrait(p.tone(), 26., c))
+                .child(
+                    title(p.name.clone(), 14., c.fg)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                )
+                .child(label(l::tab_total(tabs.len()), 12., c.muted))
+                .child(layout_icon(p.tab_grid, c.accent))
+                .child(icon(I::ArrowRight, c.muted)),
+            );
+        if list.is_some_and(|r| r.failed) && !selected.is_empty() {
+            card = card.child(label(l::stale_preview(), 11., c.red));
+        }
+        if selected.is_empty() {
+            return card.child(
+                row()
+                    .flex_1()
+                    .justify_center()
+                    .bg(c.rail)
+                    .rounded(px(9.))
+                    .gap_2()
+                    .when(list.is_some_and(|r| r.failed), |d| {
+                        d.child(label(l::unavailable_preview(), 13., c.red))
+                    })
+                    .when(list.is_none_or(|r| !r.failed), |d| {
+                        d.child(busy(format!("waiting-{key}"), c)).child(label(
+                            l::waiting_preview(),
+                            13.,
+                            c.muted,
+                        ))
+                    }),
+            );
+        }
+        let sub = Matrix::fit(selected.len(), m.width - 18., m.height - 60., 78., 23., 4.);
+        let sublist = sub.draw(
+            SharedString::from(format!("sub-{key}")),
+            selected.len(),
+            cx,
+            move |desk, j, cx| {
+                let p = &desk.active[i];
+                let tabs = &desk.board.rosters[&p.key()].tabs;
+                let t = if p.tab_grid {
+                    &tabs[j]
+                } else {
+                    &tabs[monitor::selected(tabs)]
+                };
+                desk.tile(p, t, true, c, cx)
+            },
+        );
+        let handle = list.unwrap().scroll.clone();
+        let inner = handle.0.borrow().base_handle.clone();
+        let offset = inner.offset().y;
+        // Route a wheel gesture to one grid. Bubble at the boundaries so
+        // the outer monitor remains scrollable over a full row of profiles.
+        let sublist = sublist
+            .track_scroll(handle)
+            .on_scroll_wheel(move |ev, w, cx| {
+                let dy = ev.delta.pixel_delta(w.line_height()).y;
+                let limit = inner.max_offset().height;
+                if limit > px(sub.gap)
+                    && ((dy < px(0.) && offset > -limit + px(0.5))
+                        || (dy > px(0.) && offset < px(-0.5)))
+                {
+                    cx.stop_propagation();
+                }
+            });
+        card.child(
             col()
-                .id("profile-grid")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .child(body),
-        );
-        panel.child(label(l::monitor_hint(), 12., c.muted))
+                .overflow_hidden()
+                .pt(px(sub.top_offset(selected.len(), m.height - 60.)))
+                .child(sublist),
+        )
     }
 }
 
@@ -446,6 +487,13 @@ mod tests {
         assert_eq!(inner.cols, 1);
         assert!(inner.width > 390. && inner.height > 250.);
         assert_eq!(inner.top_offset(10, 400.), 0.);
+    }
+    #[test]
+    fn large_grids_fill_the_viewport_before_scrolling() {
+        let tabs = Matrix::fit(101, 860., 557., 161., 42., 10.);
+        assert_eq!(tabs.cols, 5);
+        assert_eq!(tabs.top_offset(101, 557.), 0.);
+        assert_eq!(Matrix::profiles(101, 860., 604.).cols, 2);
     }
     #[test]
     fn matrices_fit_common_counts() {

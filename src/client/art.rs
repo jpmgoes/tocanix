@@ -223,10 +223,29 @@ fn panorama(theme: usize) -> RgbaImage {
 }
 pub struct Art {
     pub providers: [Texture; 7],
-    pub icons: std::collections::HashMap<u32, Texture>,
+    icons: std::cell::RefCell<std::collections::HashMap<u32, (Texture, bool)>>,
     pub scenes: Vec<[Texture; 2]>,
 }
 impl Art {
+    // Lazily allocate custom colors for painted rows. Keep the previous frame
+    // alive during layout so a scroll never discards an image still in use.
+    pub fn icon(&self, tone: u32) -> Texture {
+        let mut icons = self.icons.borrow_mut();
+        let (image, used) = icons
+            .entry(tone)
+            .or_insert_with(|| (texture(fox(tone, 8)), true));
+        *used = true;
+        image.clone()
+    }
+    pub fn begin_frame(&mut self, w: &mut gpui::Window) {
+        self.icons.get_mut().retain(|_, (image, used)| {
+            if std::mem::take(used) {
+                return true;
+            }
+            let _ = w.drop_image(image.clone());
+            false
+        });
+    }
     pub fn new() -> Self {
         Self {
             providers: [
@@ -245,7 +264,7 @@ impl Art {
                         .to_rgba8(),
                 )
             }),
-            icons: TONES.map(|c| (c, texture(fox(c, 8)))).into(),
+            icons: Default::default(),
             scenes: (0..3)
                 .map(|i| {
                     let pic = panorama(i);

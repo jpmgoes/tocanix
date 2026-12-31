@@ -53,6 +53,9 @@ impl Service {
             }
         }
     }
+    fn scan(&mut self, revision: Option<protocol::Revision>) -> protocol::Snapshot {
+        serde_json::from_value(self.call(Request::Scan(revision)).0).unwrap()
+    }
     fn library(&mut self) -> Library {
         serde_json::from_value(self.call(Request::Load).0).unwrap()
     }
@@ -64,6 +67,38 @@ impl Drop for Service {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
+#[test]
+fn unchanged_scans_skip_the_library_but_observe_session_changes() {
+    use std::os::unix::net::UnixListener;
+    let mut service = Service::new();
+    let profile = service.library().profiles[2].clone();
+    let first = service.scan(None);
+    assert_eq!(first.changed.unwrap().len(), 3);
+    let token = Some(first.revision);
+    let socket =
+        UnixListener::bind(service.dir.join(format!("{}-Firefox.sock", profile.id))).unwrap();
+    let active = service.scan(token);
+    assert!(active.changed.is_none());
+    assert!(active.running.contains(&profile));
+    drop(socket);
+    let stopped = service.scan(token);
+    assert!(stopped.changed.is_none());
+    assert!(!stopped.running.contains(&profile));
+    let output = Command::new(env!("CARGO_BIN_EXE_camoufox-server"))
+        .env("CAMOUFOX_APP_HOME", &service.dir)
+        .args(["profile", "create", "--name", "New from CLI"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let changed = service.scan(token);
+    assert_ne!(first.revision, changed.revision);
+    assert_eq!(
+        changed.changed.unwrap().last().unwrap().name,
+        "New from CLI"
+    );
+    assert!(service.scan(Some(changed.revision)).changed.is_none());
+}
+
 #[test]
 fn layout_is_per_profile_and_preserves_cli_writes() {
     let mut s = Service::new();
@@ -123,6 +158,7 @@ fn independent_thumbnails_do_not_change_selection() {
         s.call(Request::Save(p.clone(), Box::new(None)));
         s.call(Request::Start(p.clone()));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert!(s.scan(None).running.contains(&p));
             let (meta, frame) = s.call(Request::Frame(p.clone(), None));
             assert!(frame.is_some());
             let first = meta[0][meta[1].as_u64().unwrap() as usize]["tab"]

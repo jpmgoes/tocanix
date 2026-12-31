@@ -20,11 +20,21 @@ pub struct Package {
     pub restore: bool,
 }
 
+/// File identity and change time of the server's atomic library snapshot.
+pub type Revision = (u64, i64, i64, u64);
+
+#[derive(Serialize, Deserialize)]
+pub struct Snapshot {
+    pub revision: Revision,
+    pub changed: Option<Vec<Profile>>,
+    pub running: Vec<Profile>,
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Request {
     Hello,
     Load,
-    Scan,
+    Scan(Option<Revision>),
     Save(Profile, Box<Option<Profile>>),
     Mute(bool),
     Language(Language),

@@ -214,7 +214,7 @@ fn exchange_on(
         Request::Hello => 12,
         Request::Load
         | Request::Package(_)
-        | Request::Scan
+        | Request::Scan(_)
         | Request::Layout(..)
         | Request::Save(..)
         | Request::Language(_)

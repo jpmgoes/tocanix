@@ -175,6 +175,10 @@ impl Desk {
         self.pending.clear();
         self.logs.rows.clear();
         self.logs.frozen = None;
+        self.logs.sync_list(true);
+        self.matches = None;
+        self.scanning = false;
+        self.revision = None;
         (self.tx, self.rx) = mpsc::channel();
         ipc::activate(conn);
         self.read_only = false;

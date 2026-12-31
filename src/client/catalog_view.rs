@@ -17,6 +17,87 @@ fn cap(name: &'static str, yes: bool, c: Palette) -> Div {
         .child(label(name, 12., if yes { c.fg } else { c.muted }))
 }
 impl Desk {
+    fn package_row(&self, engine: Engine, c: Palette, cx: &mut Cx) -> Div {
+        let cat = &self.catalog;
+        let e = cat.chosen;
+        let info = cat.item(engine);
+        let current = e == engine;
+        let activation = engine == Engine::CloakBrowser && info.local.ready() && !info.licensed;
+        let upgrade = info.local.ready()
+            && info
+                .latest
+                .as_ref()
+                .is_some_and(|v| v != &info.local.version);
+        let sub = if activation {
+            l::version_activate(&info.local.version)
+        } else if upgrade {
+            l::version_update(&info.local.version)
+        } else if info.local.ready() {
+            l::version_origin(&info.local.version, &info.local.origin)
+        } else if let Some(v) = &info.latest {
+            l::version_available(v)
+        } else {
+            l::not_installed().into()
+        };
+        col().h(px(71.)).w_full().child(
+            button(
+                format!("pkg-{}", engine.package()),
+                c,
+                cx,
+                move |s, w, _| {
+                    s.base_focus.focus(w);
+                    s.catalog.chosen = engine;
+                    s.catalog.confirm = false;
+                    s.catalog.changed = Instant::now();
+                },
+            )
+            .h(px(65.))
+            .gap(px(10.))
+            .px(px(10.))
+            .rounded(px(13.))
+            .border_1()
+            .border_color(if current { c.accent } else { c.line })
+            .bg(if current { c.tint } else { c.card })
+            .child(balanced(
+                row()
+                    .relative()
+                    .child(brand(self.art.providers[engine.index()].clone(), 30.))
+                    .when(info.local.ready() || info.job.is_some(), |r| {
+                        r.child(
+                            row()
+                                .absolute()
+                                .bottom(px(-3.))
+                                .right(px(-3.))
+                                .rounded_full()
+                                .p(px(2.))
+                                .bg(c.card)
+                                .child(if info.job.is_some() {
+                                    busy(format!("pkg-spin{}", engine.index()), c)
+                                        .into_any_element()
+                                } else {
+                                    dot(if activation {
+                                        c.red
+                                    } else if upgrade {
+                                        c.accent
+                                    } else {
+                                        c.green
+                                    })
+                                    .into_any_element()
+                                }),
+                        )
+                    }),
+                col()
+                    .gap(px(3.))
+                    .child(title(
+                        engine.provider(),
+                        14.,
+                        if current { c.accent } else { c.fg },
+                    ))
+                    .child(label(sub, 11.5, c.muted).truncate()),
+                provider_info(engine, self.art.providers[engine.index()].clone(), c),
+            )),
+        )
+    }
     pub(super) fn marketplace(&self, c: Palette, w: &Window, cx: &mut Cx) -> Div {
         let cat = &self.catalog;
         let e = cat.chosen;
@@ -34,94 +115,19 @@ impl Desk {
             .filter(|p| p.engine.group() == e)
             .count();
         let checking = cat.items.iter().any(|i| i.checking);
-        let mut list = col()
-            .id("catalog-list")
+        let list = col()
             .min_h_0()
             .h_full()
             .w(px(220.))
             .flex_shrink_0()
-            .overflow_y_scroll()
-            .gap(px(6.))
-            .py_1();
-        for engine in provider::ALL {
-            let info = cat.item(engine);
-            let current = e == engine;
-            let activation = engine == Engine::CloakBrowser && info.local.ready() && !info.licensed;
-            let upgrade = info.local.ready()
-                && info
-                    .latest
-                    .as_ref()
-                    .is_some_and(|v| v != &info.local.version);
-            let sub = if activation {
-                l::version_activate(&info.local.version)
-            } else if upgrade {
-                l::version_update(&info.local.version)
-            } else if info.local.ready() {
-                l::version_origin(&info.local.version, &info.local.origin)
-            } else if let Some(v) = &info.latest {
-                l::version_available(v)
-            } else {
-                l::not_installed().into()
-            };
-            list = list.child(
-                button(
-                    format!("pkg-{}", engine.package()),
-                    c,
-                    cx,
-                    move |s, w, _| {
-                        s.base_focus.focus(w);
-                        s.catalog.chosen = engine;
-                        s.catalog.confirm = false;
-                        s.catalog.changed = Instant::now();
-                    },
-                )
-                .h(px(65.))
-                .gap(px(10.))
-                .px(px(10.))
-                .rounded(px(13.))
-                .border_1()
-                .border_color(if current { c.accent } else { c.line })
-                .bg(if current { c.tint } else { c.card })
-                .child(balanced(
-                    row()
-                        .relative()
-                        .child(brand(self.art.providers[engine.index()].clone(), 30.))
-                        .when(info.local.ready() || info.job.is_some(), |r| {
-                            r.child(
-                                row()
-                                    .absolute()
-                                    .bottom(px(-3.))
-                                    .right(px(-3.))
-                                    .rounded_full()
-                                    .p(px(2.))
-                                    .bg(c.card)
-                                    .child(if info.job.is_some() {
-                                        busy(format!("pkg-spin{}", engine.index()), c)
-                                            .into_any_element()
-                                    } else {
-                                        dot(if activation {
-                                            c.red
-                                        } else if upgrade {
-                                            c.accent
-                                        } else {
-                                            c.green
-                                        })
-                                        .into_any_element()
-                                    }),
-                            )
-                        }),
-                    col()
-                        .gap(px(3.))
-                        .child(title(
-                            engine.provider(),
-                            14.,
-                            if current { c.accent } else { c.fg },
-                        ))
-                        .child(label(sub, 11.5, c.muted).truncate()),
-                    provider_info(engine, self.art.providers[engine.index()].clone(), c),
-                )),
-            );
-        }
+            .overflow_hidden()
+            .py_1()
+            .child(lazy_rows(
+                "catalog-list",
+                provider::ALL.len(),
+                cx,
+                move |desk, i, cx| desk.package_row(provider::ALL[i], c, cx),
+            ));
         let mut actions = row().gap_2().h(px(42.)).flex_shrink_0();
         if let Some(step) = &item.job {
             actions = actions
