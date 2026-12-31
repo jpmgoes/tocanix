@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod console;
 mod picker;
 mod profile_rows;
+mod tag_filter;
 use camoufox_app::shared as provider;
 use catalog::Catalog;
 use profile_rows::ProfileRows;
@@ -122,6 +123,7 @@ struct Desk {
     pending: HashSet<String>,
     filter: usize,
     matches: Option<ProfileRows>,
+    tags: tag_filter::TagFilter,
     revision: Option<Revision>,
     edits: u64,
     scanning: bool,
@@ -265,6 +267,7 @@ impl Desk {
             pending: HashSet::new(),
             filter: 0,
             matches: None,
+            tags: Default::default(),
             revision: None,
             edits: 0,
             scanning: false,
@@ -596,6 +599,7 @@ impl Desk {
         cx.notify()
     }
     fn home(&mut self, w: &mut Window) {
+        self.tags.menu = None;
         self.servers.visible = false;
         self.catalog.visible = false;
         self.board.visible = false;
@@ -745,6 +749,7 @@ impl Desk {
             Err(err) => return self.warn(l::save_failed(err)),
         }
         self.filter = 0;
+        self.tags.reset();
         self.search.update(cx, |s, cx| s.set_value("", w, cx));
         self.home(w);
         if run {

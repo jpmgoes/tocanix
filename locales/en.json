@@ -347,5 +347,11 @@
   "server_version": "The server must run version {}.",
   "server_current": "Connected to {}",
   "server_offline": "Disconnected",
-  "agent_usage": "Use agent PROFILE tabs | new or agent PROFILE TAB NAME COLOR ACTION [arguments]. Available actions: inspect, open, move, click, type, press, scroll, release."
+  "agent_usage": "Use agent PROFILE tabs | new or agent PROFILE TAB NAME COLOR ACTION [arguments]. Available actions: inspect, open, move, click, type, press, scroll, release.",
+  "tag_none": "Untagged",
+  "tag_find": "Find a tag",
+  "tag_any": "Match any tag",
+  "tag_empty": "No tags found",
+  "tag_done": "Done",
+  "tag_reset": "Clear filter"
 }

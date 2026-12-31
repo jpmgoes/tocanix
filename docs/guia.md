@@ -43,6 +43,14 @@ Cada combinação de perfil e navegador tem sua própria pasta. Ao mudar de nave
 
 Em **Novo perfil** ou **Editar perfil**, digite uma etiqueta e confirme com **Enter** ou **Adicionar**. Para inserir várias de uma vez, use vírgulas. Remova uma pelo **×** e clique em **Salvar**. A busca encontra os perfis pelas etiquetas. Há espaço para 12 etiquetas de até 48 caracteres. `SPK` e `spk` contam como uma só. A primeira grafia é mantida.
 
+### Filtrar perfis por tags
+
+Clique em **Tags** ao lado da busca na biblioteca ou no cabeçalho do **Monitor**. Marque quantas opções quiser. A lista é atualizada a cada clique. Se marcar **Crash** e **SPK**, verá perfis com uma dessas tags ou com as duas, sem duplicação. **Sem tags** inclui os perfis que ainda não receberam etiquetas.
+
+- Digite para localizar uma tag. Use ↑ e ↓ para navegar e **Enter** para marcar ou desmarcar. **Esc** ou **Concluir** fecha o menu mantendo a seleção. Ao reabrir, as tags marcadas ficam no topo.
+- Os números do menu contam os perfis por tag no momento da abertura. Na biblioteca, consideram todos os perfis. No monitor, consideram os ativos. A busca de perfis e a seção da biblioteca restringem os resultados da lista.
+- A seleção acompanha a navegação entre a biblioteca e o monitor. **Limpar filtro** remove só a seleção de tags. Salvar um perfil, trocar de servidor ou reiniciar o aplicativo também reinicia a seleção.
+
 ![Campo de tags com Crash, SPK e Pesquisa](Tags.png)
 
 Os grupos antigos aparecem como etiquetas. Para os perfis importados com grupo Crash e nota spk, o editor também apresenta SPK como etiqueta. As demais notas continuam separadas. A leitura mantém os arquivos originais intactos até você salvar uma edição.

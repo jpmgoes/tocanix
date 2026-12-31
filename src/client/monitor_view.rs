@@ -323,9 +323,10 @@ impl Desk {
                 },
             ))
     }
-    pub(super) fn profile_matrix(&self, w: &Window, c: Palette, cx: &mut Cx) -> Div {
+    pub(super) fn profile_matrix(&mut self, w: &Window, c: Palette, cx: &mut Cx) -> Div {
         let (width, height) = self.board_size(w);
-        let n = self.active.len();
+        self.refresh_rows(cx);
+        let n = self.matches.as_ref().unwrap().monitor.len();
         let mut panel = col().size_full().gap(px(12.)).child(
             row()
                 .h(px(38.))
@@ -334,8 +335,28 @@ impl Desk {
                 .child(title(l::monitor_title(), 24., c.fg))
                 .child(spacer())
                 .child(dot(if n > 0 { c.green } else { c.muted }))
-                .child(label(l::monitor_total(n), 13., c.muted)),
+                .child(label(l::monitor_total(n), 13., c.muted))
+                .child(self.tag_select(c, cx)),
         );
+        if n == 0 && !self.active.is_empty() {
+            return panel.child(
+                col()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .child(icon(I::Inbox, c.muted))
+                    .child(label(l::no_matches(), 14., c.muted))
+                    .child(
+                        button("monitor-reset-tags", c, cx, |s, _, _| {
+                            s.tags.reset();
+                            s.matches = None;
+                        })
+                        .bg(c.tint)
+                        .child(title(l::tag_reset(), 13., c.accent)),
+                    ),
+            );
+        }
         if n == 0 {
             return panel.child(
                 col()
@@ -362,9 +383,15 @@ impl Desk {
             );
         }
         let m = Matrix::profiles(n, width, height - 86.);
-        let body = m.draw("profile-grid", n, cx, move |desk, i, cx| {
-            desk.profile_card(i, m, c, cx)
-        });
+        let body = m.draw(
+            ("profile-grid", self.tags.revision),
+            n,
+            cx,
+            move |desk, i, cx| {
+                let index = desk.matches.as_ref().unwrap().monitor[i];
+                desk.profile_card(index, m, c, cx)
+            },
+        );
         panel = panel.child(col().flex_1().min_h_0().overflow_hidden().child(body));
         panel.child(label(l::monitor_hint(), 12., c.muted))
     }

@@ -193,6 +193,7 @@ impl Desk {
         });
         self.catalog = Catalog::new(w, cx);
         self.filter = 0;
+        self.tags.reset();
         self.servers = Servers::new(target, false, w, cx);
         self.servers.visible = true;
         self.servers.status = Some((true, l::server_active(self.lib.profiles.len())));

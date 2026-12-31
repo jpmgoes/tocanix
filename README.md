@@ -126,7 +126,7 @@ aba='1'
 ./camoufox-app agent "$perfil" "$aba" Luna '#BC70FF' move 120 80
 ```
 
-Veja [como abrir abas, clicar, digitar e liberar o cursor](docs/guia.md#controle-por-aba). Em **Novo perfil** e **Editar perfil**, o campo [Tags](docs/guia.md#tags) aceita várias etiquetas separadas por vírgula. A busca da biblioteca também encontra essas etiquetas.
+Veja [como abrir abas, clicar, digitar e liberar o cursor](docs/guia.md#controle-por-aba). Em **Novo perfil** e **Editar perfil**, o campo [Tags](docs/guia.md#tags) aceita várias etiquetas separadas por vírgula. Abra **Tags** ao lado da busca ou no **Monitor** para marcar várias etiquetas. O filtro mostra os perfis com pelo menos uma das etiquetas selecionadas. A opção **Sem tags** inclui perfis sem etiqueta.
 
 ## Servidor local ou VPS
 

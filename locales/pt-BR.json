@@ -347,5 +347,11 @@
   "server_version": "O servidor precisa estar na versão {}.",
   "server_current": "Conectado a {}",
   "server_offline": "Desconectado",
-  "agent_usage": "Use agent PERFIL tabs | new ou agent PERFIL ABA NOME COR AÇÃO [argumentos]. Ações disponíveis: inspect, open, move, click, type, press, scroll, release."
+  "agent_usage": "Use agent PERFIL tabs | new ou agent PERFIL ABA NOME COR AÇÃO [argumentos]. Ações disponíveis: inspect, open, move, click, type, press, scroll, release.",
+  "tag_none": "Sem tags",
+  "tag_find": "Buscar tag",
+  "tag_any": "Qualquer uma das tags",
+  "tag_empty": "Nenhuma tag encontrada",
+  "tag_done": "Concluir",
+  "tag_reset": "Limpar filtro"
 }

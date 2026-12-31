@@ -9,6 +9,8 @@ mod connection_view;
 mod monitor_view;
 #[path = "server_view.rs"]
 mod server_view;
+#[path = "tag_view.rs"]
+mod tag_view;
 use art::TONES;
 use gpui_component::{Icon, IconName as I, Sizable, input::Input};
 fn lazy_rows(
@@ -1041,8 +1043,7 @@ impl Desk {
             )
             .child(actions)
     }
-    fn list(&mut self, c: Palette, cx: &mut Cx) -> Div {
-        let dock = self.logs.progress();
+    fn refresh_rows(&mut self, cx: &mut Cx) {
         let query = text(&self.search, cx).to_lowercase();
         if self
             .matches
@@ -1054,12 +1055,18 @@ impl Desk {
                 &self.active,
                 self.filter,
                 &query,
+                &self.tags.selected,
             ));
         }
+    }
+    fn list(&mut self, c: Palette, cx: &mut Cx) -> Div {
+        let dock = self.logs.progress();
+        self.refresh_rows(cx);
+        let query = &self.matches.as_ref().unwrap().query;
         let total = self.matches.as_ref().unwrap().indices.len();
         let rows = col().flex_1().min_h_0().overflow_hidden();
         let rows = if total == 0 {
-            let msg = if !query.is_empty() {
+            let msg = if !query.is_empty() || !self.tags.selected.is_empty() {
                 l::no_matches()
             } else if self.filter == 2 {
                 l::no_terminal()
@@ -1076,7 +1083,10 @@ impl Desk {
                     .child(label(msg, 14., c.muted)),
             )
         } else {
-            let id = SharedString::from(format!("library-{}-{query}", self.filter));
+            let id = SharedString::from(format!(
+                "library-{}-{}-{query}",
+                self.filter, self.tags.revision
+            ));
             rows.child(lazy_rows(id, total, cx, move |desk, i, cx| {
                 let index = desk.matches.as_ref().unwrap().indices[i];
                 let profiles = &desk.lib.profiles;
@@ -1117,7 +1127,8 @@ impl Desk {
                                     .small()
                                     .px_0(),
                             ),
-                    ),
+                    )
+                    .child(self.tag_select(c, cx)),
             )
             .child(rows)
     }
@@ -1936,6 +1947,7 @@ impl Render for Desk {
             .as_ref()
             .and_then(|ed| ed.menu.as_ref())
             .is_some_and(|m| ease(m.opened) < 1.)
+            || self.tags.menu.as_ref().is_some_and(|m| ease(m.opened) < 1.)
             || self.language_menu.is_some_and(|at| ease(at) < 1.)
             || self
                 .board
@@ -2016,6 +2028,13 @@ impl Render for Desk {
             .font(font_for(false))
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
                 let k = &ev.keystroke;
+                if s.tags.menu.is_some() {
+                    if s.tag_key(k.key.as_str(), w) {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    return;
+                }
                 if s.picker().is_some() {
                     match k.key.as_str() {
                         "escape" => s.close_picker(false, w, cx),
@@ -2183,6 +2202,16 @@ impl Render for Desk {
                     .opacity(log_t)
                     .child(self.log_panel(c, cx)),
             );
+        }
+        if self.tags.menu.is_some() {
+            screen = screen.child(div().absolute().inset_0().occlude().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|s, _, w, cx| {
+                    s.close_tags(w);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            ));
         }
         if let Some(picker) = self.picker() {
             screen = screen.child(self.color_panel(picker, c, w, cx));
