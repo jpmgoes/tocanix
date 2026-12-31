@@ -15,11 +15,7 @@ pub struct Console {
 impl Console {
     pub fn new() -> Self {
         let receiver = activity::listen();
-        activity::note(
-            None,
-            "App",
-            "Monitor iniciado · observando sessões do camoufox-cli",
-        );
+        activity::note(None, l::app(), l::monitor_started());
         Self {
             receiver,
             visible: false,

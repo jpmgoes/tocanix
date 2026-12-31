@@ -1,3 +1,4 @@
+use crate::locale as l;
 // Only structured descriptions cross this boundary. Browser payloads, stderr,
 // user input, credentials, screenshots and addresses stay out of the console.
 use crate::session::{Engine, Profile};
@@ -49,9 +50,9 @@ impl Entry {
     pub fn result(&self) -> String {
         match self.status {
             Status::Info => "".into(),
-            Status::Running => "Executando".into(),
-            Status::Ok(ms) => format!("OK · {ms} ms"),
-            Status::Error(ms) => format!("Falha · {ms} ms"),
+            Status::Running => l::executing().into(),
+            Status::Ok(ms) => l::success(ms),
+            Status::Error(ms) => l::failure(ms),
         }
     }
     fn publish(&self) {
@@ -99,13 +100,13 @@ pub fn cli_command(cmd: &Command) -> String {
     for arg in cmd.get_args().skip(1) {
         let arg = arg.to_string_lossy();
         let shown = match previous.as_str() {
-            "--persistent" => "<perfil>",
-            "--proxy" => "<oculto>",
+            "--persistent" => l::hidden_profile(),
+            "--proxy" => l::hidden(),
             "--session" => "<id>",
             _ => match arg.as_ref() {
                 "--session" | "--persistent" | "--proxy" | "--headed" | "--json" | "--locale"
                 | "--timeout" | "86400" | "--no-geoip" | "open" | "about:blank" => arg.as_ref(),
-                _ => "<oculto>",
+                _ => l::hidden(),
             },
         };
         out.push(shown.to_string());
@@ -115,8 +116,8 @@ pub fn cli_command(cmd: &Command) -> String {
 }
 pub fn operation(action: &str) -> &'static str {
     match action {
-        "press" => "press <tecla oculta>",
-        "open" => "open <URL oculta>",
+        "press" => l::press_hidden(),
+        "open" => l::open_hidden(),
         "mouse_click" => "mouse_click",
         "back" => "back",
         "forward" => "forward",
@@ -126,7 +127,7 @@ pub fn operation(action: &str) -> &'static str {
         "switch" => "switch",
         "tabs" => "tabs",
         "screenshot" => "screenshot",
-        _ => "comando",
+        _ => l::command(),
     }
 }
 pub struct Trace {

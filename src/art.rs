@@ -223,12 +223,29 @@ fn panorama(theme: usize) -> RgbaImage {
     image::imageops::resize(&im, 1440, 276, image::imageops::FilterType::Nearest)
 }
 pub struct Art {
+    pub providers: [Texture; 7],
     pub icons: Vec<Texture>,
     pub scenes: Vec<[Texture; 2]>,
 }
 impl Art {
     pub fn new() -> Self {
         Self {
+            providers: [
+                include_bytes!("../assets/providers/camoufox.png").as_slice(),
+                include_bytes!("../assets/providers/playwright.png"),
+                include_bytes!("../assets/providers/browser-use.png"),
+                include_bytes!("../assets/providers/crawl4ai.png"),
+                include_bytes!("../assets/providers/obscura.png"),
+                include_bytes!("../assets/providers/cloakbrowser.png"),
+                include_bytes!("../assets/providers/skyvern.png"),
+            ]
+            .map(|data| {
+                texture(
+                    image::load_from_memory(data)
+                        .expect("provider icon")
+                        .to_rgba8(),
+                )
+            }),
             icons: TONES.map(|c| texture(fox(c, 8))).into(),
             scenes: (0..3)
                 .map(|i| {

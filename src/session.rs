@@ -1,4 +1,5 @@
 use crate::activity::{self, Trace};
+use crate::locale as l;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
@@ -39,9 +40,9 @@ pub enum Mode {
 impl Mode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Window => "Janela",
-            Self::Inside => "Embutido",
-            Self::Headless => "Headless",
+            Self::Window => l::window(),
+            Self::Inside => l::embedded(),
+            Self::Headless => l::headless(),
         }
     }
 }
@@ -107,23 +108,23 @@ impl Profile {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             !self.name.trim().is_empty() && self.name.chars().count() <= 48,
-            "Escolha um nome de 1 a 48 caracteres."
+            l::name_invalid()
         );
         ensure!(
             self.id.starts_with("cf-")
                 && self.id.len() == 19
                 && self.id[3..].chars().all(|c| c.is_ascii_hexdigit()),
-            "ID inválido."
+            l::id_invalid()
         );
-        ensure!(self.color < 6, "Cor inválida.");
+        ensure!(self.color < 6, l::color_invalid());
         self.engine.settings(&self.flags)?;
         ensure!(
             self.engine.window() || self.mode != Mode::Window,
-            "Este provedor não tem janela nativa."
+            l::window_invalid()
         );
         ensure!(
             self.proxy.is_empty() || self.engine.proxy(),
-            "Este provedor local não aceita proxy. Escolha outro provedor ou limpe o campo."
+            l::proxy_unsupported()
         );
         address(&self.url)?;
         proxy_url(&self.proxy)?;
@@ -166,6 +167,8 @@ pub fn root() -> PathBuf {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Library {
     #[serde(default)]
+    pub language: l::Language,
+    #[serde(default)]
     pub muted: bool,
     pub profiles: Vec<Profile>,
     pub theme: usize,
@@ -177,19 +180,20 @@ impl Library {
         let path = root().join("profiles.json");
         if !path.exists() {
             let lib = Self {
+                language: l::current(),
                 muted: false,
                 theme: 0,
                 profiles: vec![
-                    Profile::new("Pessoal", Engine::Camoufox, Mode::Inside, 0),
-                    Profile::new("Trabalho", Engine::Chrome, Mode::Window, 1),
-                    Profile::new("Laboratório", Engine::Firefox, Mode::Headless, 2),
+                    Profile::new(l::personal(), Engine::Camoufox, Mode::Inside, 0),
+                    Profile::new(l::work(), Engine::Chrome, Mode::Window, 1),
+                    Profile::new(l::lab(), Engine::Firefox, Mode::Headless, 2),
                 ],
             };
             lib.save()?;
             return Ok(lib);
         }
         let lib: Self = serde_json::from_slice(&fs::read(path)?)?;
-        ensure!(lib.theme < 3, "Tema inválido");
+        ensure!(lib.theme < 3, l::theme_invalid());
         for p in &lib.profiles {
             p.validate()?;
         }
@@ -218,13 +222,13 @@ pub fn address(input: &str) -> Result<String> {
     } else {
         format!("https://{s}")
     };
-    let u = Url::parse(&s).context("Endereço inválido.")?;
+    let u = Url::parse(&s).context(l::address_invalid())?;
     ensure!(
         matches!(u.scheme(), "http" | "https")
             && u.has_host()
             && u.username().is_empty()
             && u.password().is_none(),
-        "Use HTTP ou HTTPS sem credenciais."
+        l::address_format()
     );
     Ok(u.to_string())
 }
@@ -232,7 +236,7 @@ fn proxy_url(s: &str) -> Result<()> {
     if s.is_empty() {
         return Ok(());
     }
-    let u = Url::parse(s).context("Use http://servidor:porta ou https://servidor:porta.")?;
+    let u = Url::parse(s).context(l::proxy_format())?;
     ensure!(
         matches!(u.scheme(), "http" | "https")
             && u.has_host()
@@ -243,7 +247,7 @@ fn proxy_url(s: &str) -> Result<()> {
             && !s.contains('\\')
             && !s.contains(char::is_whitespace)
             && u.port() != Some(0),
-        "Use proxy HTTP(S) sem caminho nem credenciais."
+        l::proxy_invalid()
     );
     Ok(())
 }
@@ -254,7 +258,7 @@ fn check_proxy(proxy: &str, p: Option<&Profile>) -> Result<()> {
     if proxy.is_empty() {
         return Ok(());
     }
-    let mut trace = Trace::begin(p, "Proxy", "curl · CONNECT example.com:443 · HEAD /");
+    let mut trace = Trace::begin(p, l::proxy(), "curl · CONNECT example.com:443 · HEAD /");
     proxy_url(proxy)?;
     let out = Command::new("/usr/bin/curl")
         .args([
@@ -277,22 +281,22 @@ fn check_proxy(proxy: &str, p: Option<&Profile>) -> Result<()> {
             "https://example.com/",
         ])
         .output()
-        .context("Não foi possível testar o proxy.")?;
+        .context(l::proxy_failed())?;
     if out.stdout.starts_with(b"407:") {
-        trace.detail("autenticação exigida");
+        trace.detail(l::auth_required());
     } else if !out.status.success() {
         trace.detail(match out.status.code() {
-            Some(5 | 6) => "endereço não resolvido",
-            Some(7) => "conexão recusada",
-            Some(28) => "tempo esgotado",
-            Some(60) => "certificado inválido",
-            _ => "túnel ou destino indisponível",
+            Some(5 | 6) => l::unresolved(),
+            Some(7) => l::refused(),
+            Some(28) => l::timed_out(),
+            Some(60) => l::bad_certificate(),
+            _ => l::tunnel_failed(),
         });
     }
     ensure!(
         out.status.success()
             && (out.stdout.starts_with(b"200:2") || out.stdout.starts_with(b"200:3")),
-        "Proxy indisponível ou sem acesso HTTPS. A abertura foi bloqueada."
+        l::proxy_blocked()
     );
     trace.success();
     Ok(())
@@ -318,7 +322,7 @@ pub(crate) fn bin(name: &str) -> Result<PathBuf> {
     dirs.iter()
         .map(|d| d.join(name))
         .find(|p| p.is_file())
-        .with_context(|| format!("Instale {name} para continuar."))
+        .with_context(|| l::install_required(name))
 }
 pub(crate) fn bridge_dir() -> PathBuf {
     let bundled = env::current_exe()
@@ -333,21 +337,14 @@ pub(crate) fn bridge_dir() -> PathBuf {
     }
 }
 pub fn start(p: &Profile) -> Result<()> {
-    ensure!(!p.external, "Esta sessão pertence ao terminal.");
+    ensure!(!p.external, l::owned_terminal());
     p.validate()?;
     let _guard = crate::provider::lock(p.engine, false)?;
     let install = crate::provider::installed(p.engine);
-    ensure!(
-        install.ready(),
-        "Baixe {} na seção Provedores antes de abrir.",
-        p.engine.provider()
-    );
+    ensure!(install.ready(), l::download_required(p.engine.provider()));
     let options = p.engine.options(&p.flags)?;
     if p.engine == Engine::CloakBrowser {
-        ensure!(
-            crate::provider::licensed(),
-            "CloakBrowser requer ativação. Em Provedores, copie o comando de login."
-        );
+        ensure!(crate::provider::licensed(), l::activate_required());
     }
     if matches!(
         p.engine,
@@ -355,11 +352,11 @@ pub fn start(p: &Profile) -> Result<()> {
     ) {
         ensure!(
             PathBuf::from("/Applications/Google Chrome.app").is_dir(),
-            "Instale o Google Chrome no Mac."
+            l::install_chrome()
         );
     }
     check_proxy(&p.proxy, Some(p))?;
-    ensure!(!p.live(), "A sessão já foi aberta em outro lugar.");
+    ensure!(!p.live(), l::already_open());
     let dir = root().join("data").join(&p.id).join(p.engine.label());
     fs::create_dir_all(&dir)?;
     let python = matches!(
@@ -419,7 +416,7 @@ pub fn start(p: &Profile) -> Result<()> {
             if p.live() {
                 let _ = rpc(p, "close", json!({}));
             }
-            bail!("Falha ao iniciar o Camoufox. Verifique camoufox-cli install e o perfil.");
+            bail!(l::camoufox_failed());
         }
         trace.success();
     } else {
@@ -471,10 +468,7 @@ pub fn start(p: &Profile) -> Result<()> {
         let t = Instant::now();
         while !p.live() {
             if child.try_wait()?.is_some() {
-                bail!(
-                    "Falha ao iniciar {}. Verifique a instalação e o perfil.",
-                    p.engine.label()
-                )
+                bail!(l::start_failed(p.engine.label()))
             }
             if t.elapsed()
                 > Duration::from_secs(if p.engine == Engine::CloakBrowser {
@@ -487,7 +481,7 @@ pub fn start(p: &Profile) -> Result<()> {
                     libc::kill(-(child.id() as i32), libc::SIGTERM);
                 }
                 let _ = child.wait();
-                bail!("O navegador demorou para iniciar.")
+                bail!(l::start_timeout())
             }
             thread::sleep(Duration::from_millis(75));
         }
@@ -500,9 +494,9 @@ pub fn start(p: &Profile) -> Result<()> {
         let result = rpc(p, "open", json!({"url":address(&p.url)?}));
         if result.is_err() && !p.proxy.is_empty() && check_proxy(&p.proxy, Some(p)).is_err() {
             let _ = rpc(p, "close", json!({}));
-            bail!("O proxy parou de responder. A sessão foi encerrada.");
+            bail!(l::proxy_lost());
         }
-        result.context("Perfil iniciado, mas a página inicial não carregou.")?;
+        result.context(l::start_page_failed())?;
     }
     Ok(())
 }
@@ -523,8 +517,8 @@ fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Resul
         )
     });
     let sock = p.socket();
-    ensure!(owned_socket(&sock), "Sessão encerrada.");
-    let mut stream = UnixStream::connect(sock).context("Sessão desconectada.")?;
+    ensure!(owned_socket(&sock), l::session_closed());
+    let mut stream = UnixStream::connect(sock).context(l::session_disconnected())?;
     stream.set_read_timeout(Some(Duration::from_secs(if action == "open" {
         35
     } else {
@@ -538,11 +532,8 @@ fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Resul
     )?;
     let mut line = String::new();
     BufReader::new(stream.take(48 * 1024 * 1024)).read_line(&mut line)?;
-    let v: Value = serde_json::from_str(&line).context("Resposta incompleta do navegador.")?;
-    ensure!(
-        v["success"] == true,
-        "O navegador não conseguiu concluir a operação."
-    );
+    let v: Value = serde_json::from_str(&line).context(l::incomplete())?;
+    ensure!(v["success"] == true, l::browser_error());
     if let Some(trace) = trace {
         trace.success();
     }
@@ -557,15 +548,15 @@ pub struct Frame {
 }
 pub fn frame(p: &Profile, selected: Option<&str>) -> Result<Frame> {
     let data = request(p, "tabs", json!({}), selected)?;
-    let tabs = data["tabs"].as_array().context("Nenhuma aba disponível.")?;
+    let tabs = data["tabs"].as_array().context(l::no_tab())?;
     let active = tabs
         .iter()
         .find(|t| t["active"] == true)
         .or_else(|| tabs.first())
-        .context("A sessão está sem páginas.")?;
+        .context(l::no_page())?;
     let tab = active["tab"].as_str().or(selected).map(String::from);
     let shot = request(p, "screenshot", json!({}), tab.as_deref())?;
-    let raw = STANDARD.decode(shot["base64"].as_str().context("Sem imagem.")?)?;
+    let raw = STANDARD.decode(shot["base64"].as_str().context(l::no_image())?)?;
     let pixels = image::load_from_memory(&raw)?.into_rgba8();
     Ok(Frame {
         pixels,

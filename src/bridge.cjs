@@ -69,7 +69,7 @@ async function main() {
       case 'scroll': await page.mouse.wheel(0,p.direction==='up'?-p.amount:p.amount); break;
       case 'screenshot': return {base64:(await page.screenshot({type:'jpeg',quality:86,scale:'css',timeout:4000})).toString('base64')};
       case 'close': return {closed:true};
-      default: throw Error('Comando desconhecido');
+      default: throw Error('unknown_action');
     }
     return {url:page.url()};
   }
@@ -88,7 +88,7 @@ async function main() {
         conn.end(JSON.stringify({success:true,data})+'\n');
         if (req.action==='close') { if(worker) worker.kill(); else await ctx.close(); }
       } catch {
-        conn.end(JSON.stringify({success:false,error:'Operação indisponível'})+'\n');
+        conn.end(JSON.stringify({success:false,error:'operation_unavailable'})+'\n');
       }
     });
   });

@@ -88,9 +88,6 @@ fn lifecycle() {
     assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
     let _lib = Library::load().unwrap();
     let original = std::fs::read(base.join("profiles.json")).unwrap();
-    for e in ALL {
-        println!("{} {:?}", e.provider(), latest(e).unwrap().0);
-    }
     for e in [Chrome, Camoufox] {
         let before = installed(e).version;
         change(e, true, |_| {}).unwrap();
@@ -101,7 +98,17 @@ fn lifecycle() {
     let e = BrowserUse;
     e.save_defaults("--slow-mo 250").unwrap();
     assert_eq!(e.options("--slow-mo=10").unwrap()["slow-mo"], 10);
-    change(e, false, |s| println!("{s}")).unwrap();
+    let mut steps = Vec::new();
+    change(e, false, |s| steps.push(s)).unwrap();
+    assert!(
+        steps
+            .iter()
+            .any(|step| step == camoufox_app::locale::stage_python_env())
+    );
+    assert_eq!(
+        steps.last().unwrap(),
+        camoufox_app::locale::stage_validated()
+    );
     let old = installed(e).dir.unwrap();
     assert!(old.exists());
     let guard = lock(e, false).unwrap();
@@ -115,4 +122,13 @@ fn lifecycle() {
     assert!(!new.exists() && !installed(e).ready());
     assert_eq!(e.defaults(), "--slow-mo 250");
     assert_eq!(original, std::fs::read(base.join("profiles.json")).unwrap());
+}
+
+// Keep registry availability independent of the real installer test.
+#[test]
+#[ignore = "Queries live npm, PyPI and GitHub release metadata"]
+fn registry_versions() {
+    for e in ALL {
+        println!("{} {:?}", e.provider(), latest(e).unwrap().0);
+    }
 }

@@ -38,7 +38,7 @@ impl Catalog {
                     checking: false,
                     job: None,
                     error: None,
-                    options: field(&e.defaults(), "Padrões do provedor", w, cx),
+                    options: field(&e.defaults(), l::defaults_hint(), w, cx),
                 })
                 .collect(),
         }
@@ -98,11 +98,11 @@ impl Desk {
                 .iter()
                 .any(|p| p.engine.group() == e && self.pending.contains(&p.key()))
         {
-            return self.warn("Encerre as sessões deste provedor para continuar.");
+            return self.warn(l::stop_provider());
         }
         self.catalog.confirm = false;
         let item = &mut self.catalog.items[e.index()];
-        item.job = Some("Preparando…".into());
+        item.job = Some(l::preparing().into());
         item.error = None;
         let tx = self.tx.clone();
         thread::spawn(move || {

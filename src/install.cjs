@@ -19,12 +19,12 @@ function npm(...specs) {
   if (JSON.parse(fs.readFileSync('node_modules/'+pkg+'/package.json')).version !== version) throw Error();
 }
 try {
-  stage('Baixando '+pkg+' '+version);
+  stage('download_package');
   if (pkg === 'obscura') {
     const name='obscura-'+(process.arch==='arm64'?'aarch64':'x86_64')+'-macos.tar.gz';
     run('/usr/bin/curl',['-q','--proto','=https','--proto-redir','=https','-fsSL','--max-time','600','--retry','2',
       'https://github.com/h4ckf0r0day/obscura/releases/download/v'+version+'/'+name,'-o','dist.tar.gz']);
-    stage('Verificando SHA-256');
+    stage('digest');
     if('sha256:'+crypto.createHash('sha256').update(fs.readFileSync('dist.tar.gz')).digest('hex')!==digest) throw Error();
     run('/usr/bin/tar',['-xzf','dist.tar.gz','obscura','obscura-worker']);
     fs.unlinkSync('dist.tar.gz');
@@ -32,11 +32,11 @@ try {
   } else if (pkg === 'camoufox-cli') {
     npm(pkg+'@'+version);
     if(fs.existsSync('node_modules/better-sqlite3')) {
-      stage('Preparando o banco de dados local');
+      stage('database');
       run('npm',['rebuild','better-sqlite3','--prefix',dir,'--ignore-scripts=false','--no-audit','--no-fund']);
       run(process.execPath,['-e',"require('better-sqlite3')(':memory:').close()"]);
     }
-    stage('Instalando o Firefox do Camoufox');
+    stage('camoufox_engine');
     const systemHome=env.HOME;
     env.HOME=path.join(dir,'home');
     const cache='Library/Caches/camoufox';
@@ -48,7 +48,7 @@ try {
     const original=path.resolve(path.dirname(process.execPath),'../lib/node_modules/camoufox-cli/package.json');
     if(fs.existsSync(original) && JSON.parse(fs.readFileSync(original)).version===version &&
        fs.existsSync(path.join(from,bin)) && fs.existsSync(path.join(from,'version.json'))) {
-      stage('Copiando o motor local compatível');
+      stage('clone_engine');
       if(!fs.existsSync(path.join(to,bin))) run('/bin/cp',['-cR',path.join(from,'Camoufox.app'),to]);
       fs.copyFileSync(path.join(from,'version.json'),path.join(to,'version.json'));
     } else {
@@ -57,11 +57,11 @@ try {
     fs.accessSync(path.join(to,bin),fs.constants.X_OK);
   } else if (pkg === 'playwright-core') {
     npm(pkg+'@'+version);
-    stage('Instalando o Firefox do Playwright');
+    stage('firefox_engine');
     run(process.execPath,['node_modules/playwright-core/cli.js','install','firefox']);
   } else if (pkg === 'cloakbrowser') {
     npm(pkg+'@'+version,'playwright-core@1.65.2');
-    stage('Verificando o SDK do CloakBrowser');
+    stage('cloak_sdk');
     run(process.execPath,['--input-type=module','-e',"import {launchPersistentContext} from 'cloakbrowser'; if(!launchPersistentContext) process.exit(1)"]);
   } else {
     const modules = {
@@ -70,21 +70,21 @@ try {
       'crawl4ai':'from crawl4ai.browser_manager import BrowserManager; from crawl4ai import BrowserConfig'
     };
     if(!Object.hasOwn(modules,pkg)) throw Error();
-    stage('Criando ambiente Python 3.12');
+    stage('python_env');
     run('uv',['venv','--no-config','--python','3.12','venv']);
     const python=path.join(dir,'venv/bin/python');
-    stage('Instalando dependências via uv');
+    stage('dependencies');
     run('uv',['pip','install','--no-config','--python',python,pkg+'=='+version,'playwright',...(pkg==='skyvern'?['psutil','httpx']:[])]);
     if(pkg==='crawl4ai'){
-      stage('Baixando o Chromium do Crawl4AI');
+      stage('chromium_engine');
       run(python,['-m','playwright','install','chromium']);
     }
-    stage('Validando o inicializador local');
+    stage('validate_launcher');
     run(python,['-I','-c',modules[pkg]]);
   }
-  stage('Pacote validado');
+  stage('validated');
 } catch(e) {
-  if(e.code==='ENOENT') stage('Dependência ausente. Confira Node.js, npm e uv');
-  if(e.code==='ETIMEDOUT') stage('Tempo de download esgotado');
+  if(e.code==='ENOENT') stage('dependency_missing');
+  if(e.code==='ETIMEDOUT') stage('timeout');
   process.exit(1);
 }

@@ -25,6 +25,66 @@ fn title(s: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
 fn icon(name: I, color: Rgba) -> Icon {
     Icon::new(name).with_size(px(16.)).text_color(color)
 }
+// Equal side slots keep the caption on the button's centerline, including
+// while a spinner, badge or status indicator replaces an icon.
+fn balanced(left: impl IntoElement, center: Div, right: impl IntoElement, edge: f32) -> Div {
+    let slot = || row().justify_center().w(px(edge)).flex_shrink_0();
+    row()
+        .w_full()
+        .child(slot().child(left))
+        .child(center.flex_1().min_w_0().text_center())
+        .child(slot().child(right))
+}
+fn action_icon(symbol: I, color: Rgba, caption: Div) -> Div {
+    balanced(icon(symbol, color), caption, div(), 20.)
+}
+fn brand(image: Texture, size: f32) -> Div {
+    row()
+        .size(px(size))
+        .flex_shrink_0()
+        .rounded(px(size * 0.23))
+        .overflow_hidden()
+        .child(img(image).size_full().object_fit(ObjectFit::Contain))
+}
+fn provider_info(engine: Engine, logo: Texture, c: Palette) -> impl IntoElement {
+    row()
+        .id(("provider-help", engine.index()))
+        .size(px(25.))
+        .rounded_full()
+        .justify_center()
+        .text_color(c.muted)
+        .hover(move |s| s.bg(c.tint).text_color(c.accent))
+        .cursor_default()
+        .child(Icon::new(I::Info).with_size(px(16.)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .tooltip(move |w, cx| {
+            let pic = logo.clone();
+            gpui_component::tooltip::Tooltip::element(move |_, _| {
+                col()
+                    .w(px(276.))
+                    .p_2()
+                    .gap_2()
+                    .child(row().gap_2().child(brand(pic.clone(), 24.)).child(title(
+                        engine.provider(),
+                        14.,
+                        c.fg,
+                    )))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .line_height(px(19.))
+                            .text_color(c.fg)
+                            .whitespace_normal()
+                            .child(engine.tip()),
+                    )
+            })
+            .bg(c.card)
+            .border_color(c.line)
+            .rounded(px(12.))
+            .build(w, cx)
+        })
+}
 fn dot(c: Rgba) -> Div {
     div().size(px(7.)).rounded_full().bg(c).flex_shrink_0()
 }
@@ -309,20 +369,20 @@ impl Desk {
                     .gap_2()
                     .mb(px(34.))
                     .child(img(self.art.icons[0].clone()).size(px(36.)))
-                    .child(title("Camoufox", 20., c.fg)),
+                    .child(title(l::brand(), 20., c.fg)),
             )
             .child(
                 div()
                     .px_3()
                     .mb(px(9.))
-                    .child(title("Biblioteca", 12., c.muted)),
+                    .child(title(l::library(), 12., c.muted)),
             );
         let viewing = self.viewer.as_ref().map(|v| v.profile.key());
         for (i, (name, symbol, count)) in [
-            ("Todos os perfis", I::LayoutDashboard, total),
-            ("Em execução", I::LoaderCircle, self.active.len()),
+            (l::all_profiles(), I::LayoutDashboard, total),
+            (l::running(), I::LoaderCircle, self.active.len()),
             (
-                "Do terminal",
+                l::terminal_sessions(),
                 I::ExternalLink,
                 self.active.iter().filter(|p| p.external).count(),
             ),
@@ -344,10 +404,12 @@ impl Desk {
                 .gap(px(10.))
                 .mb_1()
                 .when(chosen, |b| b.bg(c.tint))
-                .child(icon(symbol, fg))
-                .child(title(name, 14., fg))
-                .child(spacer())
-                .child(label(count.to_string(), 13., fg)),
+                .child(balanced(
+                    icon(symbol, fg),
+                    title(name, 14., fg),
+                    label(count.to_string(), 13., fg),
+                    24.,
+                )),
             );
         }
         let selected = self.catalog.visible;
@@ -365,30 +427,35 @@ impl Desk {
             .mb_1()
             .gap(px(10.))
             .when(selected, |b| b.bg(c.tint))
-            .child(icon(I::GalleryVerticalEnd, fg))
-            .child(title("Provedores", 14., fg))
-            .child(spacer())
-            .when(self.catalog.items.iter().any(|i| i.job.is_some()), |b| {
-                b.child(busy("pkg-tasks", c))
-            })
-            .child(label(self.catalog.ready().to_string(), 13., fg)),
+            .child(balanced(
+                icon(I::GalleryVerticalEnd, fg),
+                title(l::providers(), 14., fg),
+                if self.catalog.items.iter().any(|i| i.job.is_some()) {
+                    busy("pkg-tasks", c).into_any_element()
+                } else {
+                    label(self.catalog.ready().to_string(), 13., fg).into_any_element()
+                },
+                24.,
+            )),
         );
         side = side.child(
             button("logs", c, cx, |s, _, _| s.logs.toggle())
                 .h(px(39.))
                 .gap(px(10.))
                 .when(self.logs.visible, |b| b.bg(c.tint))
-                .child(icon(
-                    I::SquareTerminal,
-                    if self.logs.visible { c.accent } else { c.fg },
-                ))
-                .child(title(
-                    "Logs do CLI",
-                    14.,
-                    if self.logs.visible { c.accent } else { c.fg },
-                ))
-                .child(spacer())
-                .child(label("⌘J", 12., c.muted)),
+                .child(balanced(
+                    icon(
+                        I::SquareTerminal,
+                        if self.logs.visible { c.accent } else { c.fg },
+                    ),
+                    title(
+                        l::cli_logs(),
+                        14.,
+                        if self.logs.visible { c.accent } else { c.fg },
+                    ),
+                    label(l::log_shortcut(), 12., c.muted),
+                    24.,
+                )),
         );
         let mut quick = col()
             .id("quick")
@@ -405,9 +472,12 @@ impl Desk {
                 })
                 .h(px(40.))
                 .when(chosen, |b| b.bg(c.hover))
-                .child(self.portrait(p.color, 25., c))
-                .child(label(p.name.clone(), 14., c.fg).flex_1().truncate())
-                .child(dot(c.green)),
+                .child(balanced(
+                    self.portrait(p.color, 25., c),
+                    label(p.name.clone(), 14., c.fg).truncate(),
+                    dot(c.green),
+                    26.,
+                )),
             );
         }
         if self.active.is_empty() {
@@ -417,7 +487,7 @@ impl Desk {
                     .text_size(px(13.))
                     .line_height(px(19.))
                     .text_color(c.muted)
-                    .child("Abra um perfil para alternar entre sessões aqui."),
+                    .child(l::quick_help()),
             );
         }
         side = side
@@ -426,7 +496,7 @@ impl Desk {
                 div()
                     .px_3()
                     .mb(px(12.))
-                    .child(title("Acesso rápido", 12., c.muted)),
+                    .child(title(l::quick_access(), 12., c.muted)),
             )
             .child(quick);
         let thumb = self.prev_theme as f32
@@ -449,9 +519,9 @@ impl Desk {
                     .bg(c.tint),
             );
         for (i, (_name, symbol)) in [
-            ("Soft Dark", I::Moon),
-            ("Soft Light", I::Sun),
-            ("Papel", I::BookOpen),
+            (l::soft_dark(), I::Moon),
+            (l::soft_light(), I::Sun),
+            (l::paper(), I::BookOpen),
         ]
         .into_iter()
         .enumerate()
@@ -473,17 +543,46 @@ impl Desk {
         } else {
             progress
         };
+        let mut languages = row()
+            .p(px(3.))
+            .gap(px(2.))
+            .bg(c.bg)
+            .rounded(px(10.))
+            .border_1()
+            .border_color(c.line);
+        for (language, name) in [
+            (l::Language::PtBr, l::pt_br()),
+            (l::Language::En, l::english()),
+        ] {
+            let chosen = self.lib.language == language;
+            languages = languages.child(
+                button(language.code(), c, cx, move |s, w, cx| {
+                    s.change_language(language, w, cx)
+                })
+                .h(px(25.))
+                .w(px(50.))
+                .px_0()
+                .rounded(px(7.))
+                .when(chosen, |b| b.bg(c.tint))
+                .child(title(name, 12., if chosen { c.accent } else { c.muted })),
+            );
+        }
         side.child(
+            row()
+                .px_2()
+                .mb_2()
+                .flex_shrink_0()
+                .child(title(l::language(), 12., c.muted))
+                .child(spacer())
+                .child(languages),
+        )
+        .child(
             button("sounds", c, cx, |s, _, _| s.toggle_sound())
                 .h(px(38.))
                 .gap(px(10.))
-                .child(icon(
-                    I::Bell,
-                    if self.lib.muted { c.muted } else { c.accent },
-                ))
-                .child(title("Sons do app", 14., c.fg))
-                .child(spacer())
-                .child(
+                .child(balanced(
+                    icon(I::Bell, if self.lib.muted { c.muted } else { c.accent }),
+                    title(l::app_sounds(), 14., c.fg),
                     div()
                         .relative()
                         .w(px(33.))
@@ -500,17 +599,18 @@ impl Desk {
                                 .bg(rgb(0xffffff))
                                 .shadow(vec![shadow(shade(rgb(0), 0.22), 1., 2.)]),
                         ),
-                ),
+                    33.,
+                )),
         )
         .child(
             row()
                 .px_2()
                 .mb_2()
                 .mt_3()
-                .child(title("Aparência", 12., c.muted))
+                .child(title(l::appearance(), 12., c.muted))
                 .child(spacer())
                 .child(label(
-                    ["Soft Dark", "Soft Light", "Papel"][self.lib.theme],
+                    [l::soft_dark(), l::soft_light(), l::paper()][self.lib.theme],
                     12.,
                     c.muted,
                 )),
@@ -566,7 +666,7 @@ impl Desk {
                 .gap(px(13. - 5. * dock))
                 .child(
                     title(
-                        ["Navegadores", "Em execução", "Do terminal"][self.filter],
+                        [l::browsers(), l::running(), l::terminal_sessions()][self.filter],
                         30. - 4. * dock,
                         c.fg,
                     )
@@ -576,10 +676,13 @@ impl Desk {
                 .child(
                     row().child(
                         button("new", c, cx, |s, w, cx| s.edit(None, w, cx))
-                            .px_4()
+                            .w(px(148.))
                             .h(px(37.))
-                            .child(icon(I::Plus, c.ink))
-                            .child(title("Novo perfil", 14., c.ink)),
+                            .child(action_icon(
+                                I::Plus,
+                                c.ink,
+                                title(l::new_profile(), 14., c.ink),
+                            )),
                     ),
                 ),
         )
@@ -607,11 +710,11 @@ impl Desk {
             .pb_4();
         if profiles.is_empty() {
             let msg = if !query.is_empty() {
-                "Nenhum perfil encontrado."
+                l::no_matches()
             } else if self.filter == 2 {
-                "As sessões abertas pelo camoufox-cli aparecem aqui."
+                l::no_terminal()
             } else {
-                "Nenhum perfil em execução."
+                l::no_running()
             };
             rows = rows.child(
                 col()
@@ -630,17 +733,17 @@ impl Desk {
             let is_busy = self.pending.contains(&key);
             let q = p.clone();
             let r = p.clone();
-            let mut actions = row().w(px(157.)).justify_end().gap_2().flex_shrink_0();
+            let mut actions = row().w(px(178.)).justify_end().gap_2().flex_shrink_0();
             if is_busy {
                 actions = actions
                     .child(busy(format!("loading-{key}"), c))
                     .child(label(
                         if active {
-                            "Aguarde…"
+                            l::wait()
                         } else if !p.proxy.is_empty() {
-                            "Verificando…"
+                            l::checking()
                         } else {
-                            "Abrindo…"
+                            l::opening()
                         },
                         13.,
                         c.accent,
@@ -657,7 +760,7 @@ impl Desk {
                         })
                         .px_2()
                         .child(if active {
-                            title("Parar", 13., c.red).into_any_element()
+                            title(l::stop(), 13., c.red).into_any_element()
                         } else {
                             icon(I::Settings2, c.muted).into_any_element()
                         }),
@@ -674,13 +777,9 @@ impl Desk {
                     .bg(if active { c.tint } else { c.bg })
                     .border_1()
                     .border_color(c.line)
-                    .w(px(93.))
-                    .child(title(
-                        if active { "Acessar" } else { "Abrir" },
-                        14.,
-                        if active { c.accent } else { c.fg },
-                    ))
-                    .child(icon(
+                    .w(px(112.))
+                    .px(px(6.))
+                    .child(action_icon(
                         if active {
                             I::ArrowRight
                         } else if p.mode == Mode::Window {
@@ -691,20 +790,25 @@ impl Desk {
                             I::EyeOff
                         },
                         c.muted,
+                        title(
+                            if active { l::access() } else { l::open() },
+                            14.,
+                            if active { c.accent } else { c.fg },
+                        ),
                     )),
                 );
             }
             let info = if p.external {
-                "Sessão do CLI"
+                l::cli_session()
             } else {
                 p.mode.label()
             };
             let proxy = if p.external {
-                "Externo"
+                l::external()
             } else if p.proxy.is_empty() {
-                "Direto"
+                l::direct()
             } else {
-                "Proxy"
+                l::proxy()
             };
             rows = rows.child(
                 row()
@@ -745,11 +849,11 @@ impl Desk {
                             }))
                             .child(label(
                                 if is_busy {
-                                    "Em curso"
+                                    l::busy()
                                 } else if active {
-                                    "Em execução"
+                                    l::running()
                                 } else {
-                                    "Parado"
+                                    l::stopped()
                                 },
                                 13.,
                                 if is_busy {
@@ -771,7 +875,7 @@ impl Desk {
             .child(
                 row()
                     .gap_3()
-                    .child(title(format!("Perfis  ·  {total}"), 17., c.fg))
+                    .child(title(l::profiles_count(total), 17., c.fg))
                     .child(spacer())
                     .child(
                         row()
@@ -818,7 +922,7 @@ impl Desk {
             let mut strip = row().gap_2();
             for &choice in chunk {
                 let picked = choice == engine.group();
-                let item = self.catalog.item(choice);
+                let logo = self.art.providers[choice.index()].clone();
                 strip = strip.child(
                     button(
                         format!("pick-{}", choice.index()),
@@ -849,20 +953,11 @@ impl Desk {
                     .border_1()
                     .border_color(if picked { c.accent } else { c.line })
                     .bg(if picked { c.tint } else { c.card })
-                    .child(icon(
-                        if picked {
-                            I::CircleCheck
-                        } else if item.local.ready() {
-                            I::Globe
-                        } else {
-                            I::ArrowDown
-                        },
-                        if picked { c.accent } else { c.muted },
-                    ))
-                    .child(title(
-                        choice.provider(),
-                        13.,
-                        if picked { c.accent } else { c.fg },
+                    .child(balanced(
+                        brand(logo.clone(), 22.),
+                        title(choice.provider(), 13., if picked { c.accent } else { c.fg }),
+                        provider_info(choice, logo, c),
+                        29.,
                     )),
                 );
             }
@@ -871,8 +966,12 @@ impl Desk {
                     button("edit-pkgs", c, cx, move |s, w, _| s.show_catalog(engine, w))
                         .flex_1()
                         .px_1()
-                        .child(icon(I::Settings2, c.accent))
-                        .child(title("Gerenciar", 13., c.accent)),
+                        .child(balanced(
+                            icon(I::Settings2, c.accent),
+                            title(l::manage(), 13., c.accent),
+                            div(),
+                            29.,
+                        )),
                 );
             }
             providers = providers.child(strip);
@@ -902,11 +1001,11 @@ impl Desk {
             engine == Engine::CloakBrowser && info.ready() && !provider::licensed();
         browsers = browsers.child(spacer()).child(label(
             if license_missing {
-                "Ative a licença em Gerenciar".to_owned()
+                l::activate_help().to_owned()
             } else if info.ready() {
-                format!("{}  ·  v{}", info.origin, info.version)
+                l::origin_version(info.origin, &info.version)
             } else {
-                "Baixe em Gerenciar para abrir".to_owned()
+                l::download_help().to_owned()
             },
             13.,
             if info.ready() && !license_missing {
@@ -928,7 +1027,7 @@ impl Desk {
                         .justify_center()
                         .h(px(45.))
                         .opacity(0.58)
-                        .child(label("Sem janela nativa", 13., c.muted)),
+                        .child(label(l::no_window(), 13., c.muted)),
                 );
                 continue;
             }
@@ -942,23 +1041,35 @@ impl Desk {
                 .bg(if on { c.tint } else { c.card })
                 .border_1()
                 .border_color(if on { c.accent } else { c.line })
-                .child(icon(sym, if on { c.accent } else { c.muted }))
-                .child(title(mode.label(), 14., if on { c.accent } else { c.fg })),
+                .child(action_icon(
+                    sym,
+                    if on { c.accent } else { c.muted },
+                    title(mode.label(), 14., if on { c.accent } else { c.fg }),
+                )),
             );
         }
         let desc = match d.mode {
-            Mode::Inside => "Navegue pelo painel interativo dentro do Camoufox.",
-            Mode::Window => "Abre o navegador em uma janela própria do macOS.",
-            Mode::Headless => "Roda em segundo plano. Use Acessar para ver a página.",
+            Mode::Inside => l::inside_help(),
+            Mode::Window => l::window_help(),
+            Mode::Headless => l::headless_help(),
         };
         let mut proxy = row().gap_2().child(entry(&e.proxy, c, w, cx));
         if engine.proxy() {
             let checking = self.pending.contains("proxy");
             proxy = proxy.child(
                 button("check", c, cx, |s, _, cx| s.test_proxy(cx))
-                    .w(px(98.))
-                    .when(checking, |b| b.child(busy("proxy-spinner", c)))
-                    .child(title(if checking { "Teste…" } else { "Testar" }, 13., c.fg)),
+                    .w(px(110.))
+                    .px(px(5.))
+                    .child(balanced(
+                        if checking {
+                            busy("proxy-spinner", c).into_any_element()
+                        } else {
+                            div().into_any_element()
+                        },
+                        title(if checking { l::testing() } else { l::test() }, 13., c.fg),
+                        div(),
+                        20.,
+                    )),
             );
         }
         let address_fields = row()
@@ -968,7 +1079,7 @@ impl Desk {
                     .flex_1()
                     .min_w_0()
                     .gap_2()
-                    .child(heading("Página inicial", c))
+                    .child(heading(l::start_page(), c))
                     .child(row().child(entry(&e.url, c, w, cx))),
             )
             .child(
@@ -978,9 +1089,9 @@ impl Desk {
                     .gap_2()
                     .child(heading(
                         if engine.proxy() {
-                            "Proxy HTTP ou HTTPS  ·  opcional"
+                            l::proxy_optional()
                         } else {
-                            "Sem proxy local  ·  deixe em branco"
+                            l::no_proxy()
                         },
                         c,
                     ))
@@ -988,7 +1099,7 @@ impl Desk {
             );
         let flag_fields = col()
             .gap_2()
-            .child(heading("Flags deste perfil  ·  opcional", c))
+            .child(heading(l::flags(), c))
             .child(row().child(entry(&e.flags, c, w, cx)))
             .child(label(engine.reference(), 13., c.muted));
         let details = col()
@@ -999,7 +1110,7 @@ impl Desk {
             .py_1()
             .min_h_0()
             .child(
-                col().gap_2().child(heading("Nome e cor", c)).child(
+                col().gap_2().child(heading(l::name_color(), c)).child(
                     row()
                         .gap_4()
                         .child(self.portrait(d.color, 40., c))
@@ -1010,14 +1121,14 @@ impl Desk {
             .child(
                 col()
                     .gap_2()
-                    .child(heading("Provedor e navegador", c))
+                    .child(heading(l::provider_browser(), c))
                     .child(providers)
                     .child(browsers),
             )
             .child(
                 col()
                     .gap_2()
-                    .child(heading("Ao abrir", c))
+                    .child(heading(l::on_launch(), c))
                     .child(modes)
                     .child(label(desc, 13., c.muted)),
             )
@@ -1029,9 +1140,9 @@ impl Desk {
                     .child(icon(I::SquareTerminal, c.muted))
                     .child(label(
                         if d.engine == Engine::Camoufox {
-                            format!("Sessão do CLI  ·  {}", d.id)
+                            l::session_id(&d.id)
                         } else {
-                            "Dados locais separados por perfil e navegador".into()
+                            l::data_separate().into()
                         },
                         13.,
                         c.muted,
@@ -1050,9 +1161,9 @@ impl Desk {
                     .child(
                         title(
                             if e.creating {
-                                "Novo perfil"
+                                l::new_profile()
                             } else {
-                                "Editar perfil"
+                                l::edit_profile()
                             },
                             25.,
                             c.fg,
@@ -1068,20 +1179,25 @@ impl Desk {
                     .border_t_1()
                     .border_color(c.line)
                     .gap_2()
-                    .child(
-                        button("cancel", c, cx, |s, w, _| s.home(w))
-                            .child(label("Cancelar", 14., c.muted)),
-                    )
+                    .child(button("cancel", c, cx, |s, w, _| s.home(w)).child(label(
+                        l::cancel(),
+                        14.,
+                        c.muted,
+                    )))
                     .child(spacer())
                     .child(
                         button("save", c, cx, |s, w, cx| s.save(false, w, cx))
                             .bg(c.hover)
-                            .child(title("Salvar", 14., c.fg)),
+                            .child(title(l::save(), 14., c.fg)),
                     )
                     .child(
                         button("save-run", c, cx, |s, w, cx| s.save(true, w, cx))
-                            .child(title("Salvar e abrir", 14., c.ink))
-                            .child(icon(I::ArrowRight, c.ink)),
+                            .w(px(172.))
+                            .child(action_icon(
+                                I::ArrowRight,
+                                c.ink,
+                                title(l::save_open(), 14., c.ink),
+                            )),
                     ),
             )
     }
@@ -1096,7 +1212,7 @@ impl Desk {
             .min_h_0()
             .overflow_y_scroll();
         if self.logs.entries().next().is_none() {
-            list = list.child(label("Aguardando comandos do Camoufox CLI…", 13., c.muted).m_4());
+            list = list.child(label(l::awaiting(), 13., c.muted).m_4());
         }
         for line in self.logs.entries() {
             let color = match line.status {
@@ -1188,10 +1304,10 @@ impl Desk {
                     .flex_shrink_0()
                     .gap_2()
                     .child(icon(I::SquareTerminal, c.accent))
-                    .child(title("Logs", 15., c.fg))
+                    .child(title(l::logs(), 15., c.fg))
                     .child(dot(if paused { c.muted } else { c.green }))
                     .child(label(
-                        if paused { "Pausado" } else { "Ao vivo" },
+                        if paused { l::paused() } else { l::live() },
                         12.,
                         c.muted,
                     ))
@@ -1203,25 +1319,42 @@ impl Desk {
                         })
                         .h(px(29.))
                         .bg(if only { c.tint } else { c.card })
-                        .child(label(
-                            if only { "✓ Só CLI" } else { "Só CLI" },
-                            12.,
-                            if only { c.accent } else { c.fg },
+                        .w(px(99.))
+                        .px(px(4.))
+                        .child(balanced(
+                            if only {
+                                icon(I::CircleCheck, c.accent).into_any_element()
+                            } else {
+                                div().into_any_element()
+                            },
+                            label(l::only_cli(), 12., if only { c.accent } else { c.fg }),
+                            div(),
+                            19.,
                         )),
                     )
                     .child(
                         button("pause", c, cx, |s, _, _| s.logs.pause())
                             .h(px(29.))
-                            .child(label(if paused { "Retomar" } else { "Pausar" }, 12., c.fg)),
+                            .w(px(78.))
+                            .child(label(
+                                if paused { l::resume() } else { l::pause() },
+                                12.,
+                                c.fg,
+                            )),
                     )
                     .child(
                         button("copy", c, cx, |s, _, cx| {
                             s.logs.copy(cx);
-                            s.notify_with(Cue::Confirm, "Logs copiados.");
+                            s.notify_with(Cue::Confirm, l::copied());
                         })
                         .h(px(29.))
-                        .child(icon(I::Copy, c.muted))
-                        .child(label("Copiar", 12., c.fg)),
+                        .w(px(94.))
+                        .px(px(4.))
+                        .child(action_icon(
+                            I::Copy,
+                            c.muted,
+                            label(l::copy(), 12., c.fg),
+                        )),
                     )
                     .child(
                         button("log-close", c, cx, |s, _, _| s.logs.toggle())
@@ -1244,7 +1377,7 @@ impl Desk {
             );
         }
         toolbar = toolbar.child(entry(&v.location, c, w, cx)).child(
-            button("visit", c, cx, |s, w, cx| s.go(w, cx)).child(title("Ir", 14., c.accent)),
+            button("visit", c, cx, |s, w, cx| s.go(w, cx)).child(title(l::go(), 14., c.accent)),
         );
         if v.tabs > 1 {
             let next = (v.index + 1) % v.tabs;
@@ -1253,11 +1386,7 @@ impl Desk {
                     s.send("switch", json!({"index":next}))
                 })
                 .bg(c.hover)
-                .child(label(
-                    format!("Aba {}/{} →", v.index + 1, v.tabs),
-                    13.,
-                    c.fg,
-                )),
+                .child(label(l::tab_count(v.index + 1, v.tabs), 13., c.fg)),
             );
         }
         let mut header = row()
@@ -1268,20 +1397,28 @@ impl Desk {
             .child(spacer())
             .when(v.navigating || v.frame.is_none(), |r| {
                 r.child(busy("page-loading", c))
-                    .child(label("Carregando…", 13., c.accent))
+                    .child(label(l::loading(), 13., c.accent))
             })
             .when(!v.navigating && v.frame.is_some(), |r| {
-                r.child(dot(c.green)).child(label("Ao vivo", 13., c.green))
+                r.child(dot(c.green)).child(label(l::live(), 13., c.green))
             })
             .child(badge(v.profile.engine.display(), c));
         if !v.profile.external {
             let p = v.profile.clone();
             header = header.child(
                 button("stop", c, cx, move |s, _, _| s.stop(p.clone()))
-                    .when(self.pending.contains(&v.profile.key()), |b| {
-                        b.child(busy("stopping", c))
-                    })
-                    .child(title("Parar", 13., c.red)),
+                    .w(px(97.))
+                    .px(px(4.))
+                    .child(balanced(
+                        if self.pending.contains(&v.profile.key()) {
+                            busy("stopping", c).into_any_element()
+                        } else {
+                            div().into_any_element()
+                        },
+                        title(l::stop(), 13., c.red),
+                        div(),
+                        20.,
+                    )),
             );
         }
         let measure = self.frame_bounds.clone();
@@ -1338,7 +1475,7 @@ impl Desk {
             }
         } else {
             view = view.gap_2().child(busy("connecting", c)).child(label(
-                "Conectando à sessão…",
+                l::connecting(),
                 14.,
                 c.muted,
             ));
@@ -1349,11 +1486,7 @@ impl Desk {
             .child(header)
             .child(toolbar)
             .child(view)
-            .child(label(
-                "Clique na página para digitar  ·  ⌘L para navegar  ·  ⌘1–9 para alternar",
-                12.,
-                c.muted,
-            ))
+            .child(label(l::viewer_help(), 12., c.muted))
     }
 }
 impl Render for Desk {

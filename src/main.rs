@@ -1,3 +1,4 @@
+use camoufox_app::locale as l;
 mod catalog;
 mod console;
 use camoufox_app::provider;
@@ -122,19 +123,20 @@ impl Desk {
     fn new(w: &mut Window, cx: &mut Cx) -> Self {
         let result = Library::load();
         let read_only = result.is_err();
-        let notice = result.as_ref().err().map(|e| {
-            (
-                format!("Erro ao ler perfis. Edição bloqueada. {e}"),
-                Instant::now(),
-            )
-        });
+        let notice = result
+            .as_ref()
+            .err()
+            .map(|e| (l::read_failed(e), Instant::now()));
         let lib = result.unwrap_or(Library {
+            language: l::Language::default(),
             muted: true,
             theme: 0,
             profiles: vec![],
         });
+        lib.language.activate();
+        gpui_component::set_locale(lib.language.code());
         theme(lib.theme, w, cx);
-        let search = field("", "Buscar por nome ou navegador", w, cx);
+        let search = field("", l::search(), w, cx);
         cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify())
             .detach();
         let (tx, rx) = mpsc::channel();
@@ -221,10 +223,7 @@ impl Desk {
             self.play(Cue::Switch);
         }
         if self.read_only || self.lib.save().is_err() {
-            self.notify_with(
-                Cue::Warning,
-                "Preferência de som válida só até fechar o app.",
-            );
+            self.notify_with(Cue::Warning, l::mute_failed());
         }
     }
     fn warn(&mut self, msg: impl Into<String>) {
@@ -236,6 +235,37 @@ impl Desk {
     }
     fn active(&self, p: &Profile) -> bool {
         self.active.iter().any(|a| a.key() == p.key())
+    }
+    fn change_language(&mut self, language: l::Language, w: &mut Window, cx: &mut Cx) {
+        if language == self.lib.language {
+            return;
+        }
+        self.lib.language = language;
+        language.activate();
+        gpui_component::set_locale(language.code());
+        let mut hint = |input: &InputBox, label: &'static str| {
+            input.update(cx, |field, cx| field.set_placeholder(label, w, cx));
+        };
+        hint(&self.search, l::search());
+        if let Some(ed) = &self.editor {
+            hint(&ed.name, l::name_hint());
+            hint(&ed.url, l::page_hint());
+            hint(&ed.proxy, l::proxy_hint());
+            hint(&ed.flags, l::flags_hint());
+        }
+        if let Some(v) = &self.viewer {
+            hint(&v.location, l::address_hint());
+        }
+        for engine in provider::ALL {
+            let item = &mut self.catalog.items[engine.index()];
+            item.local = provider::installed(engine);
+            hint(&item.options, l::defaults_hint());
+        }
+        self.notice = None;
+        if self.read_only || self.lib.save().is_err() {
+            self.warn(l::language_failed());
+        }
+        cx.notify();
     }
     fn handle(&mut self, ev: Event, w: &mut Window, cx: &mut Cx) {
         match ev {
@@ -257,11 +287,11 @@ impl Desk {
                     let msg =
                         if e == Engine::CloakBrowser && item.local.ready() && !provider::licensed()
                         {
-                            "SDK instalado. Ative a licença do CloakBrowser.".into()
+                            l::sdk_installed().into()
                         } else if item.local.ready() {
-                            format!("{} {} disponível.", e.provider(), item.local.version)
+                            l::package_available(e.provider(), &item.local.version)
                         } else {
-                            format!("{} removido do app. Perfis preservados.", e.provider())
+                            l::package_removed(e.provider())
                         };
                     self.notify_with(Cue::Confirm, msg);
                 }
@@ -291,16 +321,16 @@ impl Desk {
                             Some(p),
                             activity::provider(p),
                             if p.external {
-                                "Sessão do terminal detectada"
+                                l::terminal_detected()
                             } else {
-                                "Sessão disponível"
+                                l::session_ready()
                             },
                         );
                     }
                 }
                 for p in &self.active {
                     if !found.iter().any(|q| p.key() == q.key()) {
-                        activity::note(Some(p), activity::provider(p), "Sessão desconectada");
+                        activity::note(Some(p), activity::provider(p), l::disconnected());
                     }
                 }
                 self.active = found;
@@ -310,7 +340,7 @@ impl Desk {
                     .is_some_and(|v| !self.active(&v.profile) && !v.profile.live())
                 {
                     self.home(w);
-                    self.notify_with(Cue::Close, "Sessão encerrada.");
+                    self.notify_with(Cue::Close, l::session_closed());
                 }
             }
             Event::Launch(p, out) => {
@@ -347,7 +377,7 @@ impl Desk {
             Event::Check(key, out) => {
                 self.pending.remove(&key);
                 match out {
-                    Ok(()) => self.notify_with(Cue::Confirm, "O proxy respondeu ao teste HTTPS."),
+                    Ok(()) => self.notify_with(Cue::Confirm, l::proxy_ok()),
                     Err(msg) => self.warn(msg),
                 }
             }
@@ -360,7 +390,7 @@ impl Desk {
                     activity::note(
                         Some(&v.profile),
                         activity::provider(&v.profile),
-                        "IPC · tabs + screenshot · prévia indisponível",
+                        l::preview_offline(),
                     );
                     self.warn(msg);
                 }
@@ -421,17 +451,17 @@ impl Desk {
         self.theme_at = Instant::now();
         theme(i, w, cx);
         if !self.read_only && self.lib.save().is_err() {
-            self.warn("Não foi possível gravar o tema.");
+            self.warn(l::theme_failed());
         }
     }
     fn edit(&mut self, p: Option<Profile>, w: &mut Window, cx: &mut Cx) {
         if self.read_only {
-            return self.warn("Corrija o arquivo profiles.json antes de editar.");
+            return self.warn(l::fix_profiles());
         }
         if p.as_ref()
             .is_some_and(|p| self.active(p) || self.pending.contains(&p.key()))
         {
-            return self.warn("Encerre a sessão antes de editar.");
+            return self.warn(l::stop_edit());
         }
         self.home(w);
         let creating = p.is_none();
@@ -443,20 +473,20 @@ impl Desk {
                 self.lib.profiles.len() % 6,
             )
         });
-        let name = field(&draft.name, "Ex. Pesquisa", w, cx);
+        let name = field(&draft.name, l::name_hint(), w, cx);
         let url = field(
             if draft.url == "about:blank" {
                 ""
             } else {
                 &draft.url
             },
-            "Página em branco ou https://…",
+            l::page_hint(),
             w,
             cx,
         );
-        let proxy = field(&draft.proxy, "http://servidor:porta", w, cx);
+        let proxy = field(&draft.proxy, l::proxy_hint(), w, cx);
         name.update(cx, |s, cx| s.focus(w, cx));
-        let flags = field(&draft.flags, "Usar padrões do provedor", w, cx);
+        let flags = field(&draft.flags, l::flags_hint(), w, cx);
         self.editor = Some(Editor {
             flags,
             draft,
@@ -485,19 +515,19 @@ impl Desk {
             .iter()
             .any(|q| q.id != p.id && q.name.to_lowercase() == p.name.to_lowercase())
         {
-            return self.warn("Esse nome já está em uso.");
+            return self.warn(l::duplicate_name());
         }
         let mut lib = self.lib.clone();
         if let Some(old) = lib.profiles.iter_mut().find(|q| q.id == p.id) {
             if old.live() {
-                return self.warn("O perfil está ativo. Encerre a sessão para editar.");
+                return self.warn(l::active_edit());
             }
             *old = p.clone();
         } else {
             lib.profiles.push(p.clone());
         }
         if let Err(e) = lib.save() {
-            return self.warn(format!("Erro ao salvar. {e}"));
+            return self.warn(l::save_failed(e));
         }
         self.lib = lib;
         self.filter = 0;
@@ -511,7 +541,7 @@ impl Desk {
     }
     fn start(&mut self, p: Profile) {
         if self.catalog.item(p.engine).job.is_some() {
-            return self.warn("Aguarde a instalação do provedor.");
+            return self.warn(l::installing());
         }
         if self.active(&p) || !self.pending.insert(p.key()) {
             return;
@@ -525,7 +555,7 @@ impl Desk {
     fn test_proxy(&mut self, cx: &mut Cx) {
         let path = text(&self.editor.as_ref().unwrap().proxy, cx);
         if path.is_empty() {
-            return self.warn("Preencha o endereço do proxy para testar.");
+            return self.warn(l::proxy_required());
         }
         if !self.pending.insert("proxy".into()) {
             return;
@@ -571,7 +601,7 @@ impl Desk {
         self.home(w);
         self.epoch += 1;
         let epoch = self.epoch;
-        let location = field("", "Digite um endereço e pressione Enter", w, cx);
+        let location = field("", l::address_hint(), w, cx);
         cx.subscribe_in(&location, w, |s, _, ev: &InputEvent, w, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 s.go(w, cx);
@@ -625,7 +655,7 @@ impl Desk {
                                     activity::note(
                                         Some(&p),
                                         activity::provider(&p),
-                                        "IPC · tabs + screenshot · prévia conectada",
+                                        l::preview_online(),
                                     );
                                 }
                                 failed = false;
@@ -695,7 +725,7 @@ fn main() {
                 ))),
                 window_min_size: Some(size(px(960.), px(638.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Camoufox".into()),
+                    title: Some(l::brand().into()),
                     appears_transparent: true,
                     traffic_light_position: Some(point(px(20.), px(18.))),
                 }),

@@ -1,5 +1,6 @@
 //! A slot belongs to one provider. Only the atomic selection file is mutable
 //! during upgrades, so a failed download never replaces a working install.
+use crate::locale as l;
 use crate::{
     activity::{self, Trace},
     session::{self, Engine, Library, root},
@@ -46,21 +47,21 @@ impl Engine {
     }
     pub fn provider(self) -> &'static str {
         match self {
-            Camoufox => "Camoufox CLI",
-            Chrome | Firefox => "Playwright",
-            BrowserUse => "Browser Use",
-            Crawl4AI => "Crawl4AI",
-            Obscura => "Obscura",
-            CloakBrowser => "CloakBrowser",
-            Skyvern => "Skyvern",
+            Camoufox => l::camoufox_cli(),
+            Chrome | Firefox => l::playwright(),
+            BrowserUse => l::browser_use(),
+            Crawl4AI => l::crawl(),
+            Obscura => l::obscura(),
+            CloakBrowser => l::cloak(),
+            Skyvern => l::skyvern(),
         }
     }
     pub fn browser(self) -> &'static str {
         match self {
-            Camoufox | Firefox => "Firefox",
-            Chrome | BrowserUse | Skyvern => "Chrome",
-            Crawl4AI | CloakBrowser => "Chromium",
-            Obscura => "Obscura",
+            Camoufox | Firefox => l::firefox(),
+            Chrome | BrowserUse | Skyvern => l::chrome(),
+            Crawl4AI | CloakBrowser => l::chromium(),
+            Obscura => l::obscura(),
         }
     }
     pub fn label(self) -> &'static str {
@@ -69,19 +70,22 @@ impl Engine {
             Chrome => "Chrome",
             Firefox => "Firefox",
             BrowserUse => "BrowserUse",
-            _ => self.provider(),
+            Crawl4AI => "Crawl4AI",
+            Obscura => "Obscura",
+            CloakBrowser => "CloakBrowser",
+            Skyvern => "Skyvern",
         }
     }
     pub fn display(self) -> &'static str {
         match self {
-            Camoufox => "Firefox · Camoufox",
-            Chrome => "Chrome · Playwright",
-            Firefox => "Firefox · Playwright",
-            BrowserUse => "Chrome · Browser Use",
-            Crawl4AI => "Chromium · Crawl4AI",
-            CloakBrowser => "Chromium · CloakBrowser",
-            Obscura => "Obscura · CDP",
-            Skyvern => "Chrome · Skyvern",
+            Camoufox => l::display_camoufox(),
+            Chrome => l::display_chrome(),
+            Firefox => l::display_firefox(),
+            BrowserUse => l::display_browser_use(),
+            Crawl4AI => l::display_crawl(),
+            CloakBrowser => l::display_cloak(),
+            Obscura => l::display_obscura(),
+            Skyvern => l::display_skyvern(),
         }
     }
     pub fn proxy(self) -> bool {
@@ -90,57 +94,64 @@ impl Engine {
     pub fn window(self) -> bool {
         self != Obscura
     }
+    pub fn tip(self) -> &'static str {
+        match self {
+            Camoufox => l::tip_camoufox(),
+            Chrome | Firefox => l::tip_playwright(),
+            BrowserUse => l::tip_browser_use(),
+            Crawl4AI => l::tip_crawl(),
+            Obscura => l::tip_obscura(),
+            CloakBrowser => l::tip_cloak(),
+            Skyvern => l::tip_skyvern(),
+        }
+    }
     pub fn about(self) -> &'static str {
         match self {
-            Camoufox => {
-                "Firefox pelo camoufox-cli. Detecta sessões do terminal. Tempo ocioso em segundos e idioma por perfil."
-            }
-            Chrome | Firefox => {
-                "Chrome instalado no Mac ou Firefox do Playwright. O pacote gerenciado inclui o Firefox. Atraso em milissegundos."
-            }
-            BrowserUse => {
-                "Inicializador local do Browser Use com Chrome do Mac. Sem agente de IA, nuvem ou proxy local. Tamanho em pixels."
-            }
-            Crawl4AI => {
-                "Chromium próprio via BrowserManager. Sessões persistentes com tamanho de página e opção de bloquear downloads."
-            }
-            Obscura => {
-                "Motor headless em Rust via CDP. Sem janela nativa. A prévia é experimental e alguns sites podem renderizar de forma diferente."
-            }
-            CloakBrowser => {
-                "SDK local para Chromium. O motor é baixado no primeiro uso e requer uma licença do fornecedor. O cache da licença é externo."
-            }
-            Skyvern => {
-                "Inicializador local do pacote Skyvern com Chrome do Mac. Sem nuvem, API paga ou proxy local. O subperfil fica na pasta isolada."
-            }
+            Camoufox => l::about_camoufox(),
+            Chrome | Firefox => l::about_playwright(),
+            BrowserUse => l::about_browser_use(),
+            Crawl4AI => l::about_crawl(),
+            Obscura => l::about_obscura(),
+            CloakBrowser => l::about_cloak(),
+            Skyvern => l::about_skyvern(),
         }
     }
     pub fn example(self) -> &'static str {
         match self {
-            Camoufox => "--timeout 3600 --locale pt-BR",
-            Chrome | Firefox => "--slow-mo 50 --locale pt-BR --color-scheme dark",
-            BrowserUse => "--viewport 1280x800 --slow-mo 50",
-            Crawl4AI => "--viewport 1280x800 --accept-downloads false",
-            Obscura => "--max-connections 8 --quiet",
-            CloakBrowser => "--locale pt-BR --slow-mo 50",
-            Skyvern => "--profile-directory Default --slow-mo 50",
+            Camoufox => l::example_camoufox(),
+            Chrome | Firefox => l::example_playwright(),
+            BrowserUse => l::example_browser_use(),
+            Crawl4AI => l::example_crawl(),
+            Obscura => l::example_obscura(),
+            CloakBrowser => l::example_cloak(),
+            Skyvern => l::example_skyvern(),
+        }
+    }
+    // Translations may change examples, never the permitted command-line options.
+    fn allowed_flags(self) -> &'static [&'static str] {
+        match self {
+            Camoufox => &["--timeout", "--locale"],
+            Chrome | Firefox => &["--slow-mo", "--locale", "--color-scheme"],
+            BrowserUse => &["--viewport", "--slow-mo"],
+            Crawl4AI => &["--viewport", "--accept-downloads"],
+            Obscura => &["--max-connections", "--quiet"],
+            CloakBrowser => &["--locale", "--slow-mo"],
+            Skyvern => &["--profile-directory", "--slow-mo"],
         }
     }
     pub fn reference(self) -> &'static str {
         match self {
-            Camoufox => "--timeout 60–86400  ·  --locale pt-BR ou en-US",
-            Chrome | Firefox => {
-                "--slow-mo 0–1000  ·  --locale pt-BR  ·  --color-scheme dark ou light"
-            }
-            BrowserUse => "--viewport 480x320 a 2560x1600  ·  --slow-mo 0–1000 ms",
-            Crawl4AI => "--viewport 480x320 a 2560x1600  ·  --accept-downloads true ou false",
-            Obscura => "--max-connections 1–64  ·  --quiet reduz mensagens do motor",
-            CloakBrowser => "--locale pt-BR ou en-US  ·  --slow-mo 0–1000 ms",
-            Skyvern => "--profile-directory Default ou nome simples  ·  --slow-mo 0–1000 ms",
+            Camoufox => l::flags_camoufox(),
+            Chrome | Firefox => l::flags_playwright(),
+            BrowserUse => l::flags_browser_use(),
+            Crawl4AI => l::flags_crawl(),
+            Obscura => l::flags_obscura(),
+            CloakBrowser => l::flags_cloak(),
+            Skyvern => l::flags_skyvern(),
         }
     }
     pub fn settings(self, flags: &str) -> Result<Value> {
-        ensure!(flags.len() <= 240, "Use até 240 caracteres nas opções.");
+        ensure!(flags.len() <= 240, l::flags_length());
         let mut args = flags.split_whitespace();
         let mut values = json!({});
         while let Some(token) = args.next() {
@@ -148,25 +159,22 @@ impl Engine {
                 .split_once('=')
                 .map_or((token, None), |(a, b)| (a, Some(b)));
             ensure!(
-                self.example().split_whitespace().any(|x| x == k) && k.starts_with("--"),
-                "Opção fora da lista permitida para {}.",
-                self.provider()
+                self.allowed_flags().contains(&k) && k.starts_with("--"),
+                l::flag_invalid(self.provider())
             );
             let key = &k[2..];
-            ensure!(values.get(key).is_none(), "Opção repetida.");
+            ensure!(values.get(key).is_none(), l::repeated_flag());
             if k == "--quiet" {
-                ensure!(inline.is_none(), "--quiet não recebe valor.");
+                ensure!(inline.is_none(), l::quiet_value());
                 values[key] = json!(true);
                 continue;
             }
-            let val = inline
-                .or_else(|| args.next())
-                .context("Falta o valor de uma opção.")?;
+            let val = inline.or_else(|| args.next()).context(l::missing_value())?;
             let num = |s: &str, lo, hi| -> Result<u32> {
                 s.parse::<u32>()
                     .ok()
                     .filter(|n| (lo..=hi).contains(n))
-                    .context("Número fora da faixa permitida.")
+                    .context(l::range())
             };
             values[key] = match key {
                 "timeout" => json!(num(val, 60, 86400)?),
@@ -189,12 +197,10 @@ impl Engine {
                 "color-scheme" if matches!(val, "light" | "dark") => json!(val),
                 "accept-downloads" if matches!(val, "true" | "false") => json!(val == "true"),
                 "viewport" => {
-                    let (a, b) = val
-                        .split_once('x')
-                        .context("Tamanho esperado em largura x altura, sem espaços.")?;
+                    let (a, b) = val.split_once('x').context(l::dimensions())?;
                     json!({"width":num(a,480,2560)?,"height":num(b,320,1600)?})
                 }
-                _ => bail!("Valor inválido para {k}."),
+                _ => bail!(l::invalid_value(k)),
             };
         }
         Ok(values)
@@ -251,11 +257,11 @@ fn fallback(e: Engine) -> Option<Installed> {
                 .parent()?
                 .parent()?
                 .join("package.json"),
-            "Terminal",
+            l::terminal(),
         ),
         Chrome | Firefox => (
             session::bridge_dir().join("node_modules/playwright-core/package.json"),
-            "Incluído",
+            l::included(),
         ),
         _ => return None,
     };
@@ -292,7 +298,7 @@ pub fn installed(e: Engine) -> Installed {
     }
     Installed {
         version: s.version,
-        origin: "Do app",
+        origin: l::managed(),
         dir: Some(dir),
     }
 }
@@ -304,14 +310,29 @@ pub fn latest(e: Engine) -> Result<(String, String)> {
         _ => format!("https://registry.npmjs.org/{pkg}/latest"),
     };
     let out = Command::new("/usr/bin/curl")
-        .args(["-q", "-fsS", "--max-time", "16", "--retry", "1", &url])
+        .args([
+            "-q",
+            "-sSL",
+            "--proto-redir",
+            "=https",
+            "--max-time",
+            "16",
+            "--retry",
+            "1",
+            "--write-out",
+            "\n%{http_code}",
+            &url,
+        ])
         .output()?;
-    ensure!(
-        out.status.success(),
-        "Não foi possível consultar a versão de {}.",
-        e.provider()
-    );
-    let j: Value = serde_json::from_slice(&out.stdout)?;
+    ensure!(out.status.success(), l::version_failed(e.provider()));
+    let mut response = out.stdout.rsplitn(2, |byte| *byte == b'\n');
+    let status = response.next().unwrap_or_default();
+    if e == Obscura && matches!(status, b"403" | b"429") {
+        bail!(l::github_limit());
+    }
+    ensure!(status == b"200", l::version_failed(e.provider()));
+    let j: Value = serde_json::from_slice(response.next().unwrap_or_default())
+        .with_context(|| l::version_failed(e.provider()))?;
     let mut digest = "";
     let raw = match e {
         BrowserUse | Crawl4AI | Skyvern => j["info"]["version"].as_str(),
@@ -321,16 +342,16 @@ pub fn latest(e: Engine) -> Result<(String, String)> {
                 .as_array()
                 .and_then(|a| a.iter().find(|a| a["name"] == name))
                 .and_then(|a| a["digest"].as_str())
-                .context("Binário do Obscura sem SHA-256 para este Mac.")?;
+                .context(l::no_digest())?;
             j["tag_name"].as_str()
         }
         _ => j["version"].as_str(),
     }
-    .context("Versão não encontrada.")?
+    .context(l::version_missing())?
     .trim_start_matches('v');
     ensure!(
         !raw.is_empty() && raw.len() < 64 && raw.split('.').all(|p| p.parse::<u32>().is_ok()),
-        "Versão não estável."
+        l::not_stable()
     );
     Ok((raw.into(), digest.into()))
 }
@@ -347,7 +368,7 @@ pub fn lock(e: Engine, exclusive: bool) -> Result<fs::File> {
     } else {
         file.try_lock_shared()
     }
-    .context("O provedor está ocupado.")?;
+    .context(l::locked())?;
     Ok(file)
 }
 pub fn change(e: Engine, remove: bool, mut report: impl FnMut(String)) -> Result<()> {
@@ -357,22 +378,22 @@ pub fn change(e: Engine, remove: bool, mut report: impl FnMut(String)) -> Result
         !lib.profiles
             .iter()
             .any(|p| p.engine.group() == e.group() && p.live()),
-        "Encerre as sessões deste provedor antes de alterá-lo."
+        l::busy_provider()
     );
     let current = installed(e);
     let trace = Trace::begin(
         None,
         e.provider(),
         if remove {
-            "Remover do app"
+            l::remove_app()
         } else {
-            "Instalar em pasta isolada"
+            l::install_private()
         },
     );
     let next = if remove {
         Selection::default()
     } else {
-        report("Consultando versão".into());
+        report(l::query_version().into());
         let (version, digest) = latest(e)?;
         let id = Uuid::new_v4();
         let dir = e.folder().join(format!("slot-{id}"));
@@ -403,19 +424,33 @@ pub fn change(e: Engine, remove: bool, mut report: impl FnMut(String)) -> Result
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()?;
-            let mut last = String::from("Preparando pacote");
+            let mut last = String::from(l::prepare_package());
             for line in BufReader::new(child.stdout.take().unwrap())
                 .lines()
                 .map_while(Result::ok)
             {
+                let line = match line.as_str() {
+                    "download_package" => l::stage_download_package(e.package(), &version),
+                    "digest" => l::stage_digest().to_owned(),
+                    "database" => l::stage_database().to_owned(),
+                    "camoufox_engine" => l::stage_camoufox_engine().to_owned(),
+                    "clone_engine" => l::stage_clone_engine().to_owned(),
+                    "firefox_engine" => l::stage_firefox_engine().to_owned(),
+                    "cloak_sdk" => l::stage_cloak_sdk().to_owned(),
+                    "python_env" => l::stage_python_env().to_owned(),
+                    "dependencies" => l::stage_dependencies().to_owned(),
+                    "chromium_engine" => l::stage_chromium_engine().to_owned(),
+                    "validate_launcher" => l::stage_validate_launcher().to_owned(),
+                    "validated" => l::stage_validated().to_owned(),
+                    "dependency_missing" => l::stage_dependency_missing().to_owned(),
+                    "timeout" => l::stage_timeout().to_owned(),
+                    _ => continue,
+                };
                 activity::note(None, e.provider(), &line);
                 report(line.clone());
                 last = line;
             }
-            ensure!(
-                child.wait()?.success(),
-                "Falha na etapa “{last}”. Verifique a rede e os requisitos."
-            );
+            ensure!(child.wait()?.success(), l::stage_failed(last));
             Ok(())
         })();
         if let Err(err) = result {
@@ -429,8 +464,7 @@ pub fn change(e: Engine, remove: bool, mut report: impl FnMut(String)) -> Result
     };
     atomic(&e.folder(), "current.json", &serde_json::to_vec(&next)?)?;
     if let Some(dir) = current.dir {
-        fs::remove_dir_all(dir)
-            .context("Pacote desativado, mas a pasta anterior ficou no disco.")?;
+        fs::remove_dir_all(dir).context(l::leftover())?;
     }
     trace.success();
     Ok(())
@@ -439,7 +473,7 @@ pub fn restore(e: Engine) -> Result<()> {
     let _guard = lock(e, true)?;
     ensure!(
         !installed(e).ready() && fallback(e).is_some(),
-        "Instalação de origem indisponível."
+        l::origin_missing()
     );
     fs::remove_file(e.folder().join("current.json"))?;
     Ok(())
