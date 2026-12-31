@@ -3,6 +3,8 @@ use super::*;
 mod catalog_view;
 #[path = "color_view.rs"]
 mod color_view;
+#[path = "connection_view.rs"]
+mod connection_view;
 #[path = "monitor_view.rs"]
 mod monitor_view;
 use art::TONES;
@@ -1182,14 +1184,6 @@ impl Desk {
             (Mode::Headless, I::EyeOff),
         ] {
             if mode == Mode::Window && !engine.window() {
-                modes = modes.child(
-                    row()
-                        .flex_1()
-                        .justify_center()
-                        .h(px(45.))
-                        .opacity(0.58)
-                        .child(label(l::no_window(), 13., c.muted)),
-                );
                 continue;
             }
             let on = d.mode == mode;
@@ -1214,49 +1208,7 @@ impl Desk {
             Mode::Window => l::window_help(),
             Mode::Headless => l::headless_help(),
         };
-        let mut proxy = row().gap_2().child(entry(&e.proxy, c, w, cx));
-        if engine.proxy() {
-            let checking = self.pending.contains("proxy");
-            proxy = proxy.child(
-                button("check", c, cx, |s, _, cx| s.test_proxy(cx))
-                    .w(px(110.))
-                    .px(px(5.))
-                    .child(balanced(
-                        if checking {
-                            busy("proxy-spinner", c).into_any_element()
-                        } else {
-                            div().into_any_element()
-                        },
-                        title(if checking { l::testing() } else { l::test() }, 13., c.fg),
-                        div(),
-                    )),
-            );
-        }
-        let address_fields = row()
-            .gap_4()
-            .child(
-                col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .child(heading(l::start_page(), c))
-                    .child(row().child(entry(&e.url, c, w, cx))),
-            )
-            .child(
-                col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .child(heading(
-                        if engine.proxy() {
-                            l::proxy_optional()
-                        } else {
-                            l::no_proxy()
-                        },
-                        c,
-                    ))
-                    .child(proxy),
-            );
+        let address_fields = self.address_fields(e, c, w, cx);
         let flag_fields = col()
             .gap_2()
             .child(heading(l::flags(), c))
@@ -1293,28 +1245,39 @@ impl Desk {
                     .child(label(desc, 13., c.muted)),
             )
             .child(address_fields)
-            .when(d.proxy_pending && text(&e.proxy, cx).is_empty(), |view| {
-                view.child(
-                    row()
-                        .gap_2()
-                        .child(icon(I::Info, c.accent))
-                        .child(label(l::connection_needed(), 12., c.fg))
-                        .child(spacer())
-                        .child(
-                            button("direct-connection", c, cx, |s, _, _| {
-                                if let Some(ed) = s.editor.as_mut() {
-                                    ed.draft.proxy_pending = false;
-                                }
-                            })
-                            .bg(c.tint)
-                            .child(title(
-                                l::choose_direct(),
+            .when(
+                e.needs_direct() || (d.proxy_pending && text(&e.proxy, cx).is_empty()),
+                |view| {
+                    view.child(
+                        row()
+                            .gap_2()
+                            .child(icon(I::Info, c.accent))
+                            .child(label(
+                                if e.needs_direct() {
+                                    l::confirm_direct()
+                                } else {
+                                    l::connection_needed()
+                                },
                                 12.,
-                                c.accent,
-                            )),
-                        ),
-                )
-            })
+                                c.fg,
+                            ))
+                            .child(spacer())
+                            .child(
+                                button("direct-connection", c, cx, |s, w, cx| {
+                                    if let Some(ed) = s.editor.as_mut() {
+                                        ed.choose_protocol(Protocol::Direct, w, cx);
+                                    }
+                                })
+                                .bg(c.tint)
+                                .child(title(
+                                    l::choose_direct(),
+                                    12.,
+                                    c.accent,
+                                )),
+                            ),
+                    )
+                },
+            )
             .child(flag_fields)
             .child(
                 row()
@@ -1836,7 +1799,12 @@ impl Render for Desk {
         let f = ease(self.theme_at);
         let log_t = self.logs.progress();
         let log_h = (f32::from(w.viewport_size().height) * 0.32).clamp(192., 360.);
-        if self.language_menu.is_some_and(|at| ease(at) < 1.)
+        if self
+            .editor
+            .as_ref()
+            .and_then(|ed| ed.menu.as_ref())
+            .is_some_and(|m| ease(m.opened) < 1.)
+            || self.language_menu.is_some_and(|at| ease(at) < 1.)
             || self
                 .board
                 .tiles
@@ -1918,6 +1886,24 @@ impl Render for Desk {
                         "escape" => s.close_picker(false, w, cx),
                         "enter" => s.close_picker(true, w, cx),
                         _ => return,
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                if let Some(ed) = s.editor.as_mut()
+                    && let Some(menu) = &mut ed.menu
+                {
+                    let count = Protocol::OPTIONS.len();
+                    match k.key.as_str() {
+                        "escape" | "tab" => ed.menu = None,
+                        "up" => menu.selected = (menu.selected + count - 1) % count,
+                        "down" => menu.selected = (menu.selected + 1) % count,
+                        "enter" | "space" => {
+                            let kind = Protocol::OPTIONS[menu.selected];
+                            ed.choose_protocol(kind, w, cx);
+                        }
+                        _ => {}
                     }
                     cx.stop_propagation();
                     cx.notify();
@@ -2034,11 +2020,14 @@ impl Render for Desk {
             }))
             .when(!expanded, |d| d.child(self.sidebar(c, cx)))
             .child(panel);
-        if self.language_menu.is_some() {
+        if self.language_menu.is_some() || self.editor.as_ref().is_some_and(Editor::menu_open) {
             screen = screen.child(div().absolute().inset_0().occlude().on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|s, _, _, cx| {
                     s.language_menu = None;
+                    if let Some(ed) = s.editor.as_mut() {
+                        ed.menu = None;
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }),

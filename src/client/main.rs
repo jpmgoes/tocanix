@@ -1,5 +1,7 @@
 use camoufox_app::locale as l;
 mod catalog;
+mod connection;
+use connection::Protocol;
 mod ipc;
 mod monitor;
 use camoufox_app::shared::protocol::{Job, Request};
@@ -46,7 +48,7 @@ enum Event {
     Profiles(Vec<Profile>, Vec<Profile>),
     Launch(Profile, Outcome),
     Closed(String, Outcome),
-    Check(String, Outcome),
+    Check(String, String, Outcome),
     Notice(u64, String),
     PreviewError(u64, String),
     Image(
@@ -66,6 +68,8 @@ struct Editor {
     picker: Option<picker::Picker>,
     name: InputBox,
     url: InputBox,
+    protocol: Protocol,
+    menu: Option<connection::Menu>,
     proxy: InputBox,
     flags: InputBox,
 }
@@ -452,8 +456,13 @@ impl Desk {
                     }
                 }
             }
-            Event::Check(key, out) => {
-                self.pending.remove(&key);
+            Event::Check(key, path, out) => {
+                self.pending.remove("proxy");
+                if !self.editor.as_ref().is_some_and(|ed| {
+                    ed.draft.key() == key && ed.proxy_url(cx).as_ref() == Ok(&path)
+                }) {
+                    return;
+                }
                 match out {
                     Ok(()) => self.notify_with(Cue::Confirm, l::proxy_ok()),
                     Err(msg) => self.warn(msg),
@@ -597,10 +606,26 @@ impl Desk {
             w,
             cx,
         );
-        let proxy = field(&draft.proxy, l::proxy_hint(), w, cx);
+        let (protocol, endpoint) = Protocol::from_profile(&draft);
+        let proxy = field(endpoint, l::proxy_hint(), w, cx);
+        // Accept a pasted URL while keeping the selector and input in sync.
+        cx.subscribe_in(&proxy, w, |s, input, ev: &InputEvent, w, cx| {
+            if matches!(ev, InputEvent::Change)
+                && let Some(ed) = s.editor.as_mut().filter(|ed| ed.proxy == *input)
+                && let Some((kind, host)) = Protocol::split(&text(input, cx))
+                && !host.contains("://")
+            {
+                ed.protocol = kind;
+                input.update(cx, |f, cx| f.set_value(host.to_owned(), w, cx));
+                cx.notify();
+            }
+        })
+        .detach();
         name.update(cx, |s, cx| s.focus(w, cx));
         let flags = field(&draft.flags, l::flags_hint(), w, cx);
         self.editor = Some(Editor {
+            protocol,
+            menu: None,
             flags,
             draft,
             creating,
@@ -620,7 +645,13 @@ impl Desk {
             Ok(s) => s,
             Err(e) => return self.warn(e.to_string()),
         };
-        p.proxy = text(&ed.proxy, cx);
+        p.proxy = match ed.proxy_url(cx) {
+            Ok(value) => value,
+            Err(_) if p.engine.proxy() && p.proxy_pending && text(&ed.proxy, cx).is_empty() => {
+                String::new()
+            }
+            Err(err) => return self.warn(err),
+        };
         if !p.proxy.is_empty() {
             p.proxy_pending = false;
         }
@@ -657,17 +688,22 @@ impl Desk {
         });
     }
     fn test_proxy(&mut self, cx: &mut Cx) {
-        let path = text(&self.editor.as_ref().unwrap().proxy, cx);
-        if path.is_empty() {
-            return self.warn(l::proxy_required());
-        }
+        let Some(ed) = self.editor.as_ref().filter(|e| e.draft.engine.proxy()) else {
+            return;
+        };
+        let path = match ed.proxy_url(cx) {
+            Ok(value) if value.is_empty() => return self.warn(l::proxy_required()),
+            Ok(value) => value,
+            Err(err) => return self.warn(err),
+        };
+        let key = ed.draft.key();
         if !self.pending.insert("proxy".into()) {
             return;
         }
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let result = ipc::apply(Request::Check(path)).map_err(|e| e.to_string());
-            let _ = tx.send(Event::Check("proxy".into(), result));
+            let result = ipc::apply(Request::Check(path.clone())).map_err(|e| e.to_string());
+            let _ = tx.send(Event::Check(key, path, result));
         });
     }
     fn stop(&mut self, p: Profile) {
