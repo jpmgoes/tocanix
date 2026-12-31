@@ -1,6 +1,6 @@
 # Guia de uso do Camoufox App
 
-[Voltar ao README](../README.md) · [Provedores](#provedores) · [Logs do CLI](#logs-do-cli) · [Sessões do terminal](#sessões-do-terminal) · [Proxy](#proxy)
+[Voltar ao README](../README.md) · [Monitor](#monitor-e-grade-de-abas) · [Provedores](#provedores) · [Logs do CLI](#logs-do-cli) · [Sessões do terminal](#sessões-do-terminal) · [Proxy](#proxy)
 
 ## Primeiro uso
 
@@ -24,7 +24,9 @@ Abra **Camoufox.app** com dois cliques. O aplicativo cria três perfis iniciais 
 | ⌘L | Editar o endereço no painel de navegação |
 | ⌘1 a ⌘9 | Acessar uma das nove primeiras sessões ativas |
 | ⌘J | Exibir ou ocultar os logs |
-| Esc | Fechar o painel de logs |
+| ⌘G | Alternar entre abas lado a lado e grade, salvando a escolha |
+| ⇧⌘M | Abrir o Monitor de perfis |
+| Esc | Fechar os logs ou voltar de uma miniatura à grade de origem |
 | ⌘Q | Sair do gerenciador |
 
 **Sons do app** fica na barra lateral, acima de Aparência. A chave liga ou silencia os efeitos e mantém a escolha ao reabrir. Os sete sons são gerados em Rust e reproduzidos localmente pelo macOS. Há efeitos para cliques leves, botões em relevo, troca de painéis, abertura e encerramento de sessões, confirmações e avisos. A chave só controla a interface. O áudio das páginas permanece independente.
@@ -48,13 +50,14 @@ O script `./camoufox-app` usa o executável de `Camoufox.app` quando presente. S
 | `--name` | Obrigatório. De 1 a 48 caracteres, único na biblioteca. |
 | `--engine` | `camoufox` por padrão. Também aceita `chrome`, `firefox`, `browser-use`, `crawl4ai`, `obscura`, `cloakbrowser` e `skyvern`. |
 | `--mode` | `inside` por padrão, `window` ou `headless`. |
+| `--layout` | `tabs` por padrão ou `grid` para iniciar com as abas em miniatura. |
 | `--color` | Seis dígitos em hexadecimal, por exemplo `'#7254FF'`. Omitir seleciona uma cor da paleta. |
 | `--group` e `--note` | Grupo e anotação visíveis e pesquisáveis, com até 48 e 240 caracteres. |
 | `--url` | Página inicial HTTP ou HTTPS. O padrão é uma página em branco. |
 | `--proxy` | HTTP, HTTPS, SOCKS5 ou `pending` para bloquear a abertura até a configuração. Omitir permite conexão direta. |
 | `--flags` | Uma única string com opções aceitas pelo provedor, por exemplo `'--locale pt-BR'`. |
 
-`profile list` retorna `profiles` e `profile create` retorna `profile`. Use `id` para identificar o perfil, `running` para verificar a sessão e `connection` para consultar o protocolo. A resposta omite o endereço do proxy, as notas, as flags e a página inicial. Evite colocar segredos em argumentos ou nomes de perfis. A criação valida a configuração. O teste de conectividade ocorre na abertura.
+`profile list` retorna `profiles` e `profile create` retorna `profile`. Use `id` para identificar o perfil, `running` para verificar a sessão, `layout` para conferir a visualização e `connection` para consultar o protocolo. A resposta omite o endereço do proxy, as notas, as flags e a página inicial. Evite colocar segredos em argumentos ou nomes de perfis. A criação valida a configuração. O teste de conectividade ocorre na abertura.
 
 O app grava as alterações sob bloqueio e substitui o arquivo de forma atômica. O editor aberto conserva o rascunho durante a atualização. Caso outra janela tenha modificado o mesmo perfil, reabra o editor antes de salvar.
 
@@ -71,6 +74,18 @@ Em **Novo perfil** ou **Editar perfil**, clique no botão da paleta. Selecione a
 O ponteiro muda de forma sobre links e campos de texto. Os adaptadores Playwright encaminham movimento, pressão e soltura do mouse. No Camoufox CLI, o painel consulta o elemento sob o ponteiro e envia um evento de movimento à página. Alguns efeitos de passagem do mouse e gestos de arrastar exigem a janela nativa.
 
 Chrome e CloakBrowser tentam transmitir imagens via CDP e podem recorrer a capturas. Os demais adaptadores usam capturas sucessivas. Pode haver latência. Se a sessão já estava aberta ao atualizar o app, pare e reabra o perfil para carregar o novo adaptador.
+
+## Monitor e grade de abas
+
+Na faixa de abas, ao lado de **+**, clique no ícone de quatro quadrados. Cada miniatura acompanha uma aba e exibe número, título e botão de fechar. Clique na imagem para entrar na página. Pressione **Esc** para voltar à grade. Para mudar o padrão de volta, clique no ícone com dois retângulos. O servidor salva essa escolha no perfil mesmo durante a execução. Sessões externas sem perfil cadastrado mantêm a escolha apenas durante a sessão do app.
+
+![Dez abas de um perfil Camoufox com páginas locais de demonstração](Abas.png)
+
+Em **Monitor**, a interface acompanha os perfis ativos e as sessões do terminal detectadas. Selecione o nome do perfil para abrir sua visualização padrão ou clique diretamente em uma imagem para entrar na aba correspondente. **Esc** retorna ao monitor. Um perfil com o modo de abas lado a lado mostra a página selecionada no painel. A seleção pode diferir da aba em primeiro plano na janela nativa.
+
+- As grades usam capturas periódicas. O app solicita até quatro miniaturas em paralelo e prioriza a que aguarda há mais tempo. Cada imagem tem até 560 × 350 pixels. O app libera as imagens ao sair da grade e não cria uma gravação em disco.
+- As consultas de abas acompanham aberturas e fechamentos. No Camoufox CLI, um pop-up sem identificador precisa ser selecionado uma vez para ficar disponível. A grade não toma o foco dessas páginas automaticamente. Para adaptadores anteriores à versão 0.8, pare e reabra o perfil para carregar o suporte à captura por aba.
+- Uma sessão desconectada sai da grade. No teste local com Chrome 159 headless no macOS, o navegador recebeu SIGTERM depois de cerca de 30 segundos, inclusive em uma execução isolada de Playwright. A origem do sinal não foi identificada. Camoufox e Firefox mantiveram as prévias no teste prolongado.
 
 ## Aparência
 

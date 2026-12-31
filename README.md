@@ -4,13 +4,13 @@
 
 Por exemplo, você pode manter o Chrome do trabalho em uma janela, consultar uma página no Camoufox dentro do app e deixar um teste no Firefox em segundo plano. Cada perfil tem sua própria pasta de dados, página inicial, modo de abertura e configuração de proxy.
 
-[Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [CLI para agentes](#cli-para-agentes) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
+[Instalação](#instalação) · [Primeira sessão](#primeira-sessão) · [Monitor](#monitor-de-perfis) · [CLI para agentes](#cli-para-agentes) · [Provedores](#provedores) · [Guia de uso](docs/guia.md) · [Arquitetura](#arquitetura) · [Testes](#testes)
 
 ![Biblioteca de perfis do Camoufox App](Previa.png)
 
 ## Instalação
 
-A versão **0.7.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
+A versão **0.8.0** foi testada no macOS com Apple Silicon. Para compilar, instale o Xcode com as ferramentas de linha de comando, Rust com Cargo (edição 2024), Node.js 22.12 ou posterior e npm. Para reproduzir o ambiente de desenvolvimento, use Rust 1.95.0, Node.js 26.15.1 e npm 12.2.3.
 
 ### Executar a partir do código
 
@@ -19,7 +19,8 @@ Na raiz do projeto, instale a ponte do Playwright, baixe o Firefox e inicie o ap
 ```sh
 npm ci
 npm run firefox
-cargo run --locked
+cargo build --locked --bins
+./target/debug/camoufox-app
 ```
 
 Essa sequência já permite usar o perfil **Laboratório**. Os outros provedores podem ser instalados conforme a necessidade.
@@ -72,13 +73,21 @@ Na barra lateral, abra o seletor com a bandeira e escolha **🇧🇷 Português 
 
 A barra lateral também permite alternar entre **Soft Dark**, **Soft Light** e **Papel**, além de silenciar os efeitos da interface sem afetar o áudio das páginas.
 
+## Monitor de perfis
+
+Abra **Monitor** na barra lateral com **⇧⌘M**. Cada perfil em execução tem um cartão. O cartão mostra a aba selecionada ou uma grade com todas as abas, conforme a escolha salva naquele perfil. Clique em uma miniatura para interagir com a página e pressione **Esc** para voltar ao monitor.
+
+![Monitor com três perfis de demonstração e quinze abas locais](docs/Monitor.png)
+
+No navegador integrado, use os dois ícones ao lado de **+** ou **⌘G** para alternar entre a faixa de abas e a grade. O app salva a escolha imediatamente. Abrir uma miniatura é uma ação temporária e mantém o padrão do perfil. As capturas se renovam enquanto a grade está aberta. A frequência varia com a quantidade de páginas e o tempo de captura do provedor. Veja os [detalhes e limites](docs/guia.md#monitor-e-grade-de-abas).
+
 ## CLI para agentes
 
 O executável do projeto permite cadastrar perfis persistentes sem abrir o navegador. Execute na raiz do projeto, com o mesmo usuário do macOS que usa o aplicativo.
 
 ```sh
 ./camoufox-app profile create --name "Pesquisa IA" --engine camoufox \
-  --mode inside --color '#7254FF' --group "Pesquisa"
+  --mode inside --layout grid --color '#7254FF' --group "Pesquisa"
 ./camoufox-app profile list
 ./camoufox-app --help
 ```
@@ -140,20 +149,40 @@ O [guia de uso](docs/guia.md) detalha os atalhos, a restauração de instalaçõ
 
 ## Arquitetura
 
-Ao abrir um perfil, a interface envia o pedido ao gerenciador de sessões em Rust. Ele valida a configuração, confere o provedor e testa o proxy, se houver. Depois inicia o CLI ou um adaptador local. O painel troca mensagens JSON por sockets Unix com o processo responsável pelo navegador.
+O pacote contém dois executáveis. O **cliente** abre a janela GPUI e inicia o **servidor local** como processo filho. Somente o servidor grava a biblioteca, gerencia os provedores, testa proxies e conversa com os navegadores. A interface também encaminha comandos de terminal ao executável do servidor.
+
+```mermaid
+flowchart LR
+    A[Cliente GPUI] <-->|stdin e stdout| B[Servidor Rust]
+    C[CLI de perfis] --> B
+    B --> D[Biblioteca local]
+    B --> E[Instaladores]
+    B <-->|Sockets Unix| F[Camoufox CLI e adaptadores]
+    F --> G[Navegadores]
+```
+
+A comunicação cliente-servidor usa canais privados do processo no mesmo Mac. O protocolo identifica cada pedido e intercala respostas, progresso de instalação e logs. Para imagens, o cabeçalho JSON informa as dimensões e é seguido pelos bytes RGBA. O servidor encerra ao receber o fim do canal. Os processos de navegador podem continuar ativos e ser redescobertos ao reabrir o app.
+
+Para compilar cada parte separadamente, execute na raiz do projeto. A interface precisa encontrar o servidor na mesma pasta ao iniciar.
+
+```sh
+cargo build --locked --no-default-features --features server --bin camoufox-server
+./target/debug/camoufox-server profile list
+cargo build --locked --no-default-features --features desktop --bin camoufox-app
+./target/debug/camoufox-app
+```
 
 | Onde começar | Responsabilidade |
 | --- | --- |
-| [main.rs](src/main.rs) e [views.rs](src/views.rs) | Estado da interface, eventos, biblioteca, editor e painel de navegação |
-| [cli.rs](src/cli.rs) | Criação e consulta de perfis por linha de comando |
-| [picker.rs](src/picker.rs) e [color_view.rs](src/color_view.rs) | Conversão de cores e seleção visual |
-| [relay.rs](src/relay.rs) e [socks.mjs](src/socks.mjs) | Adaptação local de SOCKS5 por sessão |
-| [session.rs](src/session.rs) | Persistência, descoberta de sessões, validação de proxy e comunicação local |
-| [provider.rs](src/provider.rs) e [install.cjs](src/install.cjs) | Capacidades, opções permitidas, versões e instalação em diretórios separados |
-| [catalog.rs](src/catalog.rs) e [catalog_view.rs](src/catalog_view.rs) | Operações em segundo plano e tela de provedores |
-| [bridge.cjs](src/bridge.cjs) e [bridge.py](src/bridge.py) | Adaptação das operações do painel às APIs dos navegadores |
-| [activity.rs](src/activity.rs) e [console.rs](src/console.rs) | Registro, filtragem e exibição das operações |
-| [art.rs](src/art.rs) e [sound.rs](src/sound.rs) | Temas, ilustrações e efeitos sonoros gerados localmente |
+| [Cliente](src/client/main.rs) e [telas](src/client/views.rs) | Janela GPUI, biblioteca, editor, navegação e atalhos |
+| [Monitor](src/client/monitor.rs) e [grades](src/client/monitor_view.rs) | Agenda de atualização, imagens em memória e disposição das miniaturas |
+| [Cliente IPC](src/client/ipc.rs) e [servidor](src/server/main.rs) | Conexão, comandos, respostas e limites de concorrência |
+| [Tipos compartilhados](src/shared/mod.rs) e [protocolo](src/shared/protocol.rs) | Perfis, abas, opções e mensagens |
+| [CLI](src/server/cli.rs) e [sessões](src/server/session.rs) | Biblioteca, descoberta, verificação de proxy e captura de páginas |
+| [Provedores](src/server/provider.rs) e [instalador](src/server/install.cjs) | Versões e instalações gerenciadas |
+| [Node](src/server/bridge.cjs) e [Python](src/server/bridge.py) | Adaptação das operações às APIs dos navegadores |
+| [Relay](src/server/relay.rs) e [SOCKS5](src/server/socks.mjs) | Adaptação local por sessão |
+| [Operações](src/shared/activity.rs) e [console](src/client/console.rs) | Registro, filtragem e exibição de logs |
 
 ## Traduções
 
@@ -175,6 +204,8 @@ A suíte completa também requer `uv` e acesso à internet. Ela baixa pacotes, a
 CAMOUFOX_APP_HOME="$(mktemp -d /tmp/cf-test.XXXXXX)" \
   cargo test --locked -- --include-ignored --test-threads=1
 ```
+
+[tests/service.rs](tests/service.rs) inicia o servidor real, confere a persistência da grade e verifica capturas distintas de duas páginas locais sem trocar a seleção.
 
 [tests/browser.rs](tests/browser.rs) testa as flags e o ciclo de vida das abas. O teste de interação serve uma página local para conferir cliques, cursores e histórico ao alternar entre abas no Camoufox, Chrome e Firefox.
 
