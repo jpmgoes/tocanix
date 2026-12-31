@@ -1,0 +1,18 @@
+/target/
+/node_modules/
+*.log
+*.app/
+.DS_Store
+
+# Configuração local e credenciais
+.env
+.env.*
+!.env.example
+.npmrc
+*.key
+*.pem
+*.p12
+# Ambientes e caches Python
+.venv/
+__pycache__/
+*.py[cod]

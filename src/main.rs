@@ -1,0 +1,710 @@
+mod catalog;
+mod console;
+use camoufox_app::provider;
+use catalog::{Catalog, Job};
+mod sound;
+use camoufox_app::activity;
+use console::Console;
+use sound::{Cue, Sounds};
+mod art;
+mod views;
+use art::{Art, Palette, Texture, texture};
+use camoufox_app::session::{self, Engine, Library, Mode, Profile};
+use gpui::{prelude::*, *};
+use gpui_component::{
+    Root, Theme, ThemeMode,
+    input::{InputEvent, InputState},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, Sender},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+type InputBox = Entity<InputState>;
+type Cx<'a> = Context<'a, Desk>;
+type Outcome = Result<(), String>;
+enum Event {
+    Version(Engine, Option<String>),
+    Progress(Engine, String),
+    Package(Engine, Outcome),
+    Navigating(u64, bool),
+    Scan(Vec<Profile>, Vec<String>),
+    Launch(Profile, Outcome),
+    Closed(String, Outcome),
+    Check(String, Outcome),
+    Notice(u64, String),
+    PreviewError(u64, String),
+    Image(u64, Texture, Option<Texture>, String, usize, usize),
+}
+struct Editor {
+    draft: Profile,
+    creating: bool,
+    name: InputBox,
+    url: InputBox,
+    proxy: InputBox,
+    flags: InputBox,
+}
+struct Viewer {
+    navigating: bool,
+    profile: Profile,
+    location: InputBox,
+    command: Sender<(&'static str, Value)>,
+    frame: Option<Texture>,
+    blur: Option<Texture>,
+    loaded: Instant,
+    url: String,
+    tabs: usize,
+    index: usize,
+    focus: FocusHandle,
+    epoch: u64,
+}
+struct Desk {
+    catalog: Catalog,
+    sounds: Sounds,
+    sound_at: Option<Instant>,
+    logs: Console,
+    base_focus: FocusHandle,
+    art: Art,
+    lib: Library,
+    prev_theme: usize,
+    theme_at: Instant,
+    transition: Instant,
+    active: Vec<Profile>,
+    pending: HashSet<String>,
+    filter: usize,
+    search: InputBox,
+    editor: Option<Editor>,
+    viewer: Option<Viewer>,
+    notice: Option<(String, Instant)>,
+    tx: Sender<Event>,
+    rx: Receiver<Event>,
+    epoch: u64,
+    frame_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    read_only: bool,
+}
+fn field(txt: &str, placeholder: &'static str, w: &mut Window, cx: &mut Cx) -> InputBox {
+    let input = cx.new(|cx| {
+        InputState::new(w, cx)
+            .default_value(txt.to_owned())
+            .placeholder(placeholder)
+    });
+    cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Focus | InputEvent::Blur) {
+            cx.notify();
+        }
+    })
+    .detach();
+    input
+}
+fn text(input: &InputBox, cx: &App) -> String {
+    input.read(cx).value().trim().to_owned()
+}
+fn theme(i: usize, w: &mut Window, cx: &mut App) {
+    Theme::change(
+        if i == 0 {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        Some(w),
+        cx,
+    );
+}
+fn ease(at: Instant) -> f32 {
+    1. - (1. - (at.elapsed().as_secs_f32() / 0.35).min(1.)).powi(3)
+}
+impl Desk {
+    fn new(w: &mut Window, cx: &mut Cx) -> Self {
+        let result = Library::load();
+        let read_only = result.is_err();
+        let notice = result.as_ref().err().map(|e| {
+            (
+                format!("Erro ao ler perfis. Edição bloqueada. {e}"),
+                Instant::now(),
+            )
+        });
+        let lib = result.unwrap_or(Library {
+            muted: true,
+            theme: 0,
+            profiles: vec![],
+        });
+        theme(lib.theme, w, cx);
+        let search = field("", "Buscar por nome ou navegador", w, cx);
+        cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify())
+            .detach();
+        let (tx, rx) = mpsc::channel();
+        cx.spawn_in(w, async move |this, cx| {
+            let mut next = Instant::now();
+            loop {
+                Timer::after(Duration::from_millis(35)).await;
+                if this
+                    .update_in(cx, |s, w, cx| {
+                        if Instant::now() >= next {
+                            next = Instant::now() + Duration::from_millis(1250);
+                            let tx = s.tx.clone();
+                            let profiles = s.lib.profiles.clone();
+                            thread::spawn(move || {
+                                let cli = session::discover();
+                                let other = profiles
+                                    .iter()
+                                    .filter(|p| p.engine != Engine::Camoufox && p.live())
+                                    .map(Profile::key)
+                                    .collect();
+                                let _ = tx.send(Event::Scan(cli, other));
+                            });
+                        }
+                        if s.logs.update() {
+                            cx.notify();
+                        }
+                        while let Ok(ev) = s.rx.try_recv() {
+                            s.handle(ev, w, cx);
+                        }
+                        if !s.read_only
+                            && s.notice
+                                .as_ref()
+                                .is_some_and(|n| n.1.elapsed().as_secs() >= 7)
+                        {
+                            s.notice = None;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let base_focus = cx.focus_handle();
+        base_focus.focus(w);
+        Self {
+            catalog: Catalog::new(w, cx),
+            sounds: Sounds::new(),
+            sound_at: None,
+            logs: Console::new(),
+            base_focus,
+            art: Art::new(),
+            prev_theme: lib.theme,
+            lib,
+            theme_at: Instant::now(),
+            transition: Instant::now(),
+            active: vec![],
+            pending: HashSet::new(),
+            filter: 0,
+            search,
+            editor: None,
+            viewer: None,
+            notice,
+            tx,
+            rx,
+            epoch: 0,
+            frame_bounds: Default::default(),
+            read_only,
+        }
+    }
+    fn play(&mut self, cue: Cue) {
+        if !self.lib.muted {
+            self.sounds.play(cue);
+        }
+    }
+    fn toggle_sound(&mut self) {
+        self.lib.muted = !self.lib.muted;
+        self.sound_at = Some(Instant::now());
+        if self.lib.muted {
+            self.sounds.silence();
+        } else {
+            self.play(Cue::Switch);
+        }
+        if self.read_only || self.lib.save().is_err() {
+            self.notify_with(
+                Cue::Warning,
+                "Preferência de som válida só até fechar o app.",
+            );
+        }
+    }
+    fn warn(&mut self, msg: impl Into<String>) {
+        self.notify_with(Cue::Warning, msg);
+    }
+    fn notify_with(&mut self, cue: Cue, msg: impl Into<String>) {
+        self.play(cue);
+        self.notice = Some((msg.into(), Instant::now()));
+    }
+    fn active(&self, p: &Profile) -> bool {
+        self.active.iter().any(|a| a.key() == p.key())
+    }
+    fn handle(&mut self, ev: Event, w: &mut Window, cx: &mut Cx) {
+        match ev {
+            Event::Version(e, v) => {
+                let item = &mut self.catalog.items[e.index()];
+                item.checking = false;
+                item.latest = v;
+                item.local = provider::installed(e);
+            }
+            Event::Progress(e, step) => self.catalog.items[e.index()].job = Some(step),
+            Event::Package(e, result) => {
+                let item = &mut self.catalog.items[e.index()];
+                item.job = None;
+                item.local = provider::installed(e);
+                if let Err(msg) = result {
+                    item.error = Some(msg.clone());
+                    self.warn(msg);
+                } else {
+                    let msg =
+                        if e == Engine::CloakBrowser && item.local.ready() && !provider::licensed()
+                        {
+                            "SDK instalado. Ative a licença do CloakBrowser.".into()
+                        } else if item.local.ready() {
+                            format!("{} {} disponível.", e.provider(), item.local.version)
+                        } else {
+                            format!("{} removido do app. Perfis preservados.", e.provider())
+                        };
+                    self.notify_with(Cue::Confirm, msg);
+                }
+            }
+            Event::Navigating(epoch, on) => {
+                if let Some(v) = self.viewer.as_mut().filter(|v| v.epoch == epoch) {
+                    v.navigating = on;
+                }
+            }
+            Event::Scan(mut cli, other) => {
+                let mut found = vec![];
+                for p in &self.lib.profiles {
+                    if let Some(i) = cli.iter().position(|q| q.key() == p.key()) {
+                        cli.remove(i);
+                        found.push(p.clone());
+                    } else if other.contains(&p.key()) {
+                        found.push(p.clone());
+                    }
+                }
+                found.extend(cli);
+                if found == self.active {
+                    return;
+                }
+                for p in &found {
+                    if !self.active(p) {
+                        activity::note(
+                            Some(p),
+                            activity::provider(p),
+                            if p.external {
+                                "Sessão do terminal detectada"
+                            } else {
+                                "Sessão disponível"
+                            },
+                        );
+                    }
+                }
+                for p in &self.active {
+                    if !found.iter().any(|q| p.key() == q.key()) {
+                        activity::note(Some(p), activity::provider(p), "Sessão desconectada");
+                    }
+                }
+                self.active = found;
+                if self
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|v| !self.active(&v.profile) && !v.profile.live())
+                {
+                    self.home(w);
+                    self.notify_with(Cue::Close, "Sessão encerrada.");
+                }
+            }
+            Event::Launch(p, out) => {
+                self.pending.remove(&p.key());
+                match out {
+                    Ok(()) => {
+                        self.play(Cue::Ready);
+                        if !self.active(&p) {
+                            self.active.push(p.clone())
+                        }
+                        if !self.catalog.visible
+                            && p.mode == Mode::Inside
+                            && self.editor.is_none()
+                            && self.viewer.is_none()
+                        {
+                            self.watch(p, w, cx);
+                        }
+                    }
+                    Err(msg) => self.warn(msg),
+                }
+            }
+            Event::Closed(key, out) => {
+                self.pending.remove(&key);
+                if let Err(msg) = out {
+                    self.warn(msg);
+                } else {
+                    self.play(Cue::Close);
+                    self.active.retain(|p| p.key() != key);
+                    if self.viewer.as_ref().is_some_and(|v| v.profile.key() == key) {
+                        self.home(w);
+                    }
+                }
+            }
+            Event::Check(key, out) => {
+                self.pending.remove(&key);
+                match out {
+                    Ok(()) => self.notify_with(Cue::Confirm, "O proxy respondeu ao teste HTTPS."),
+                    Err(msg) => self.warn(msg),
+                }
+            }
+            Event::PreviewError(epoch, msg) => {
+                if let Some(v) = self
+                    .viewer
+                    .as_ref()
+                    .filter(|v| v.epoch == epoch && !self.pending.contains(&v.profile.key()))
+                {
+                    activity::note(
+                        Some(&v.profile),
+                        activity::provider(&v.profile),
+                        "IPC · tabs + screenshot · prévia indisponível",
+                    );
+                    self.warn(msg);
+                }
+            }
+            Event::Notice(epoch, msg) => {
+                if self.viewer.as_ref().is_some_and(|v| v.epoch == epoch) {
+                    self.warn(msg)
+                }
+            }
+            Event::Image(epoch, im, blur, url, tabs, index) => {
+                let Some(v) = self.viewer.as_mut().filter(|v| v.epoch == epoch) else {
+                    return;
+                };
+                if blur.is_some() {
+                    v.loaded = Instant::now();
+                    v.blur = blur;
+                }
+                if let Some(old) = v.frame.replace(im) {
+                    let _ = w.drop_image(old);
+                }
+                if v.url != url && !v.location.focus_handle(cx).is_focused(w) {
+                    v.location.update(cx, |i, cx| {
+                        i.set_value(
+                            if url == "about:blank" {
+                                String::new()
+                            } else {
+                                url.clone()
+                            },
+                            w,
+                            cx,
+                        )
+                    });
+                    v.url = url;
+                }
+                v.tabs = tabs;
+                v.index = index;
+            }
+        }
+        cx.notify()
+    }
+    fn home(&mut self, w: &mut Window) {
+        self.catalog.visible = false;
+        self.base_focus.focus(w);
+        if let Some(v) = self.viewer.take() {
+            for old in [v.frame, v.blur].into_iter().flatten() {
+                let _ = w.drop_image(old);
+            }
+        }
+        self.editor = None;
+        self.transition = Instant::now();
+    }
+    fn change_theme(&mut self, i: usize, w: &mut Window, cx: &mut Cx) {
+        if i == self.lib.theme {
+            return;
+        }
+        self.prev_theme = self.lib.theme;
+        self.lib.theme = i;
+        self.theme_at = Instant::now();
+        theme(i, w, cx);
+        if !self.read_only && self.lib.save().is_err() {
+            self.warn("Não foi possível gravar o tema.");
+        }
+    }
+    fn edit(&mut self, p: Option<Profile>, w: &mut Window, cx: &mut Cx) {
+        if self.read_only {
+            return self.warn("Corrija o arquivo profiles.json antes de editar.");
+        }
+        if p.as_ref()
+            .is_some_and(|p| self.active(p) || self.pending.contains(&p.key()))
+        {
+            return self.warn("Encerre a sessão antes de editar.");
+        }
+        self.home(w);
+        let creating = p.is_none();
+        let draft = p.unwrap_or_else(|| {
+            Profile::new(
+                "",
+                Engine::Camoufox,
+                Mode::Inside,
+                self.lib.profiles.len() % 6,
+            )
+        });
+        let name = field(&draft.name, "Ex. Pesquisa", w, cx);
+        let url = field(
+            if draft.url == "about:blank" {
+                ""
+            } else {
+                &draft.url
+            },
+            "Página em branco ou https://…",
+            w,
+            cx,
+        );
+        let proxy = field(&draft.proxy, "http://servidor:porta", w, cx);
+        name.update(cx, |s, cx| s.focus(w, cx));
+        let flags = field(&draft.flags, "Usar padrões do provedor", w, cx);
+        self.editor = Some(Editor {
+            flags,
+            draft,
+            creating,
+            name,
+            url,
+            proxy,
+        });
+    }
+    fn save(&mut self, run: bool, w: &mut Window, cx: &mut Cx) {
+        let Some(ed) = &self.editor else { return };
+        let mut p = ed.draft.clone();
+        p.name = text(&ed.name, cx);
+        p.flags = text(&ed.flags, cx);
+        p.url = match session::address(&text(&ed.url, cx)) {
+            Ok(s) => s,
+            Err(e) => return self.warn(e.to_string()),
+        };
+        p.proxy = text(&ed.proxy, cx);
+        if let Err(e) = p.validate() {
+            return self.warn(e.to_string());
+        }
+        if self
+            .lib
+            .profiles
+            .iter()
+            .any(|q| q.id != p.id && q.name.to_lowercase() == p.name.to_lowercase())
+        {
+            return self.warn("Esse nome já está em uso.");
+        }
+        let mut lib = self.lib.clone();
+        if let Some(old) = lib.profiles.iter_mut().find(|q| q.id == p.id) {
+            if old.live() {
+                return self.warn("O perfil está ativo. Encerre a sessão para editar.");
+            }
+            *old = p.clone();
+        } else {
+            lib.profiles.push(p.clone());
+        }
+        if let Err(e) = lib.save() {
+            return self.warn(format!("Erro ao salvar. {e}"));
+        }
+        self.lib = lib;
+        self.filter = 0;
+        self.search.update(cx, |s, cx| s.set_value("", w, cx));
+        self.home(w);
+        if run {
+            self.start(p);
+        } else {
+            self.play(Cue::Confirm);
+        }
+    }
+    fn start(&mut self, p: Profile) {
+        if self.catalog.item(p.engine).job.is_some() {
+            return self.warn("Aguarde a instalação do provedor.");
+        }
+        if self.active(&p) || !self.pending.insert(p.key()) {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let out = session::start(&p).map_err(|e| e.to_string());
+            let _ = tx.send(Event::Launch(p, out));
+        });
+    }
+    fn test_proxy(&mut self, cx: &mut Cx) {
+        let path = text(&self.editor.as_ref().unwrap().proxy, cx);
+        if path.is_empty() {
+            return self.warn("Preencha o endereço do proxy para testar.");
+        }
+        if !self.pending.insert("proxy".into()) {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = session::preflight(&path).map_err(|e| e.to_string());
+            let _ = tx.send(Event::Check("proxy".into(), result));
+        });
+    }
+    fn stop(&mut self, p: Profile) {
+        if p.external || !self.pending.insert(p.key()) {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let out = session::rpc(&p, "close", json!({}))
+                .map(|_| ())
+                .map_err(|e| e.to_string());
+            let _ = tx.send(Event::Closed(p.key(), out));
+        });
+    }
+    fn go(&mut self, w: &mut Window, cx: &mut Cx) {
+        if let Some(v) = &self.viewer {
+            match session::address(&text(&v.location, cx)) {
+                Ok(url) => {
+                    let _ = v.command.send(("open", json!({"url":url})));
+                    v.focus.focus(w);
+                }
+                Err(e) => self.warn(e.to_string()),
+            }
+        }
+    }
+    fn send(&self, action: &'static str, params: Value) {
+        if let Some(v) = &self.viewer {
+            let _ = v.command.send((action, params));
+        }
+    }
+    fn watch(&mut self, p: Profile, w: &mut Window, cx: &mut Cx) {
+        if self.pending.contains(&p.key()) {
+            return;
+        }
+        self.home(w);
+        self.epoch += 1;
+        let epoch = self.epoch;
+        let location = field("", "Digite um endereço e pressione Enter", w, cx);
+        cx.subscribe_in(&location, w, |s, _, ev: &InputEvent, w, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                s.go(w, cx);
+                cx.notify()
+            }
+        })
+        .detach();
+        let (command, rx) = mpsc::channel::<(&'static str, Value)>();
+        let focus = cx.focus_handle();
+        focus.focus(w);
+        self.viewer = Some(Viewer {
+            navigating: false,
+            profile: p.clone(),
+            location,
+            command,
+            frame: None,
+            blur: None,
+            loaded: Instant::now(),
+            url: String::new(),
+            tabs: 0,
+            index: 0,
+            focus,
+            epoch,
+        });
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let mut tab = None;
+            let mut deadline = Instant::now();
+            let mut failed = false;
+            let mut initial = true;
+            loop {
+                match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                    Ok((a, params)) => {
+                        let nav = matches!(a, "open" | "back" | "forward" | "reload" | "switch");
+                        if nav {
+                            let _ = tx.send(Event::Navigating(epoch, true));
+                        }
+                        if let Err(e) = session::interact(&p, a, params, tab.as_deref()) {
+                            let _ = tx.send(Event::Notice(epoch, e.to_string()));
+                        }
+                        if nav {
+                            let _ = tx.send(Event::Navigating(epoch, false));
+                        }
+                        deadline = Instant::now() + Duration::from_millis(18);
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        match session::frame(&p, tab.as_deref()) {
+                            Ok(f) => {
+                                if initial || failed {
+                                    activity::note(
+                                        Some(&p),
+                                        activity::provider(&p),
+                                        "IPC · tabs + screenshot · prévia conectada",
+                                    );
+                                }
+                                failed = false;
+                                tab = f.tab;
+                                let blur = if initial {
+                                    initial = false;
+                                    let h = (200 * f.pixels.height() / f.pixels.width().max(1))
+                                        .clamp(1, 400);
+                                    let small = ::image::imageops::thumbnail(&f.pixels, 200, h);
+                                    Some(texture(::image::imageops::blur(&small, 3.2)))
+                                } else {
+                                    None
+                                };
+                                if tx
+                                    .send(Event::Image(
+                                        epoch,
+                                        texture(f.pixels),
+                                        blur,
+                                        f.url,
+                                        f.tabs,
+                                        f.index,
+                                    ))
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                            Err(e) => {
+                                if !failed {
+                                    let _ = tx.send(Event::PreviewError(epoch, e.to_string()));
+                                }
+                                failed = true;
+                            }
+                        }
+                        deadline =
+                            Instant::now() + Duration::from_millis(if failed { 950 } else { 130 });
+                    }
+                }
+            }
+        });
+    }
+}
+actions!(camoufox_app, [Quit]);
+fn main() {
+    if let Some(out) = std::env::args().nth(1).filter(|s| s == "target/mark.png") {
+        art::fox(art::TONES[0], 64).save(out).unwrap();
+        return;
+    }
+    Application::new()
+        .with_assets(gpui_component_assets::Assets)
+        .run(|cx| {
+            gpui_component::init(cx);
+            cx.set_global(views::Motion::default());
+            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.on_window_closed(|cx| {
+                if cx.windows().is_empty() {
+                    cx.quit()
+                }
+            })
+            .detach();
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1150.), px(756.)),
+                    cx,
+                ))),
+                window_min_size: Some(size(px(960.), px(638.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Camoufox".into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(20.), px(18.))),
+                }),
+                ..Default::default()
+            };
+            cx.open_window(opts, |w, cx| {
+                let desk = cx.new(|cx| Desk::new(w, cx));
+                cx.new(|cx| Root::new(desk, w, cx))
+            })
+            .unwrap();
+        });
+}

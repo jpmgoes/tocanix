@@ -1,0 +1,99 @@
+// An isolated Playwright process per Chrome or Firefox profile. Same local
+// JSON-line protocol as the CLI, deliberately limited to viewer operations.
+const net = require('node:net');
+const fs = require('node:fs');
+const { chromium, firefox } = require('playwright-core');
+const {spawn} = require('node:child_process');
+const path = require('node:path');
+let worker;
+async function obscura(cfg) {
+  const ready=path.join(cfg.dir, 'ready-'+process.pid+'.json');
+  const args=['serve','--host','127.0.0.1','--port','0','--ready-file',ready,
+    '--storage-dir',cfg.dir,'--max-connections',String(cfg.options['max-connections']||8)];
+  if(cfg.options.quiet) args.push('--quiet');
+  if(cfg.proxy) args.push('--proxy',cfg.proxy);
+  worker=spawn(path.join(cfg.install,'obscura'),args,{stdio:'ignore'});
+  worker.on('exit',()=>process.exit(0));
+  worker.on('error',()=>process.exit(1));
+  for (let n=0;n<200&&!fs.existsSync(ready);n++) await new Promise(r=>setTimeout(r,50));
+  const info=JSON.parse(fs.readFileSync(ready,'utf8'));
+  fs.unlinkSync(ready);
+  if(info.pid!==worker.pid||info.host!=='127.0.0.1'||!Number.isInteger(info.port)) throw Error();
+  const b=await chromium.connectOverCDP('http://127.0.0.1:'+info.port,{timeout:10000});
+  b.on('disconnected',()=>worker.kill());
+  return b.contexts()[0];
+}
+process.on('exit',()=>worker?.kill());
+process.on('SIGTERM',()=>process.exit(0));
+process.umask(0o077);
+
+async function main() {
+  const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const engine = cfg.engine === 'Chrome' ? chromium : firefox;
+  const opts = cfg.options;
+  let ctx;
+  if (cfg.engine==='Obscura') ctx=await obscura(cfg);
+  else if (cfg.engine==='CloakBrowser') {
+    const cloak=await import('cloakbrowser');
+    ctx=await cloak.launchPersistentContext({userDataDir:cfg.dir, headless:cfg.mode!=='Window',
+      proxy:cfg.proxy||undefined, locale:opts.locale, launchOptions:{slowMo:opts['slow-mo']||0}});
+  } else ctx = await engine.launchPersistentContext(cfg.dir, {
+    locale:opts.locale,colorScheme:opts['color-scheme'],slowMo:opts['slow-mo']||0,
+    env: engine === firefox ? {...process.env, HOME:cfg.dir, CFFIXED_USER_HOME:cfg.dir} : undefined,
+    channel: engine === chromium ? 'chrome' : undefined,
+    headless: cfg.mode !== 'Window',
+    viewport: cfg.mode === 'Window' ? null : {width: 1280, height: 800},
+    proxy: cfg.proxy ? {server: cfg.proxy} : undefined,
+    timeout: 25000
+  });
+  let page = ctx.pages()[0] || await ctx.newPage();
+  const nav = {waitUntil:'domcontentloaded',timeout:18000};
+  ctx.on('page', p => { page = p; });
+  async function handle({action, params:p}) {
+    if (page.isClosed()) page = ctx.pages().at(-1) || await ctx.newPage();
+    switch (action) {
+      case 'tabs': return {tabs:ctx.pages().map((q,index) => ({index,active:q===page,url:q.url()}))};
+      case 'switch': {
+        const next = ctx.pages()[p.index];
+        if (!next) throw Error('Aba fechada');
+        page = next;
+        await page.bringToFront();
+        break;
+      }
+      case 'open': await page.goto(p.url,nav); break;
+      case 'back': await page.goBack(nav); break;
+      case 'forward': await page.goForward(nav); break;
+      case 'reload': await page.reload(nav); break;
+      case 'mouse_click': await page.mouse.click(p.x,p.y); break;
+      case 'press': await page.keyboard.press(p.key); break;
+      case 'scroll': await page.mouse.wheel(0,p.direction==='up'?-p.amount:p.amount); break;
+      case 'screenshot': return {base64:(await page.screenshot({type:'jpeg',quality:86,scale:'css',timeout:4000})).toString('base64')};
+      case 'close': return {closed:true};
+      default: throw Error('Comando desconhecido');
+    }
+    return {url:page.url()};
+  }
+  const server = net.createServer(conn => {
+    let buf = '';
+    conn.on('error',()=>{});
+    conn.setEncoding('utf8');
+    conn.on('data',async chunk=>{
+      buf+=chunk;
+      if (buf.length>65536) return conn.destroy();
+      if (!buf.includes('\n')) return;
+      conn.pause();
+      try {
+        const req = JSON.parse(buf);
+        const data = await handle(req);
+        conn.end(JSON.stringify({success:true,data})+'\n');
+        if (req.action==='close') { if(worker) worker.kill(); else await ctx.close(); }
+      } catch {
+        conn.end(JSON.stringify({success:false,error:'Operação indisponível'})+'\n');
+      }
+    });
+  });
+  ctx.on('close',()=>server.close(()=>process.exit(0)));
+  server.on('error',()=>ctx.close());
+  server.listen(cfg.socket);
+}
+main().catch(()=>process.exit(1));
