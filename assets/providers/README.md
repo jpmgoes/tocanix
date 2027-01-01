@@ -1,10 +1,18 @@
-# Ícones dos provedores
+<p align="center">
+  <img src="../../docs/logo.png" width="72" height="72" alt="Tocanix">
+</p>
 
-Os ícones identificam as integrações disponíveis no Camoufox App. As marcas pertencem aos respectivos projetos. A inclusão de uma marca não implica parceria ou endosso.
+<h1 align="center">Provider icons</h1>
 
-| Arquivo | Origem |
+<p align="center"><strong>English</strong> &nbsp;·&nbsp; <a href="README.pt-BR.md">Português (Brasil)</a></p>
+
+[Back to Tocanix](../../README.md#providers)
+
+These icons identify the integrations available in Tocanix. Each project owns its marks. Inclusion does not imply a partnership or endorsement.
+
+| File | Source |
 | --- | --- |
-| [camoufox.png](camoufox.png) | Ícone do navegador distribuído pelo [Camoufox CLI](https://github.com/Bin-Huang/camoufox-cli), extraído de `Camoufox.app/Contents/Resources/firefox.icns` |
+| [camoufox.png](camoufox.png) | Browser icon distributed with [Camoufox CLI](https://github.com/Bin-Huang/camoufox-cli), extracted from `Camoufox.app/Contents/Resources/firefox.icns` |
 | [playwright.png](playwright.png) | [Playwright](https://playwright.dev/img/playwright-logo.svg) |
 | [browser-use.png](browser-use.png) | [Browser Use](https://browser-use.com/apple-touch-icon.png) |
 | [crawl4ai.png](crawl4ai.png) | [Crawl4AI](https://crawl4ai.com/assets/favicon.d42acc11.svg) |
@@ -12,4 +20,4 @@ Os ícones identificam as integrações disponíveis no Camoufox App. As marcas 
 | [cloakbrowser.png](cloakbrowser.png) | [CloakBrowser](https://cloakbrowser.dev/apple-touch-icon.png) |
 | [skyvern.png](skyvern.png) | [Skyvern](https://www.skyvern.com/apple-touch-icon.png) |
 
-Os arquivos PNG são incorporados ao executável durante a compilação. Os originais foram convertidos ou redimensionados mantendo as proporções.
+The build embeds these PNGs in the executable. Conversions and resizes preserve the original proportions.

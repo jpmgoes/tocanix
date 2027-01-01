@@ -1,8 +1,14 @@
-# Guia de uso do Tocanix
+<p align="center">
+  <img src="logo.png" width="84" height="84" alt="Tocanix">
+</p>
+
+<h1 align="center">Guia de uso do Tocanix</h1>
+
+<p align="center"><a href="README.md">English</a> &nbsp;·&nbsp; <strong>Português (Brasil)</strong></p>
 
 As capturas de versões anteriores ainda mostram Camoufox na barra lateral. Use `tocanix` para o aplicativo e `camoufox-cli` para o provedor.
 
-[Voltar ao README](../README.md) · [Monitor](#monitor-e-grade-de-abas) · [Provedores](#provedores) · [Logs do CLI](#logs-do-cli) · [Sessões do terminal](#sessões-do-terminal) · [Proxy](#proxy)
+[Voltar ao README](../README.pt-BR.md) · [Monitor](#monitor-e-grade-de-abas) · [Provedores](#provedores) · [Logs do CLI](#logs-do-cli) · [Sessões do terminal](#sessões-do-terminal) · [Proxy](#proxy) · [Solução de problemas](#solução-de-problemas)
 
 ## Primeiro uso
 
@@ -61,7 +67,7 @@ Os grupos antigos aparecem como etiquetas. Para os perfis importados com grupo C
 
 O comando `tocanix profile create` cria um registro na biblioteca, mesmo com a janela fechada. O comando `camoufox-cli open` inicia uma sessão do provedor que aparece em **Do terminal** enquanto estiver ativa. Os dois comandos têm finalidades diferentes.
 
-O script `./tocanix` usa o executável de `Tocanix.app` quando presente. Se alterar o código, rode `./bundle.sh` para atualizar o pacote. Sem pacote, o script usa Cargo. O agente e o app devem compartilhar o mesmo usuário e o mesmo diretório de dados. A variável opcional `TOCANIX_HOME` seleciona uma biblioteca separada.
+O script `./tocanix` usa o executável de `Tocanix.app` quando presente. Se alterar o código, rode `./bundle.sh` para atualizar o pacote. Sem pacote, o script usa Cargo. Se instalou pelo DMG, substitua `./tocanix` por `/Applications/Tocanix.app/Contents/MacOS/tocanix`. O agente e o app devem compartilhar o mesmo usuário e o mesmo diretório de dados. A variável opcional `TOCANIX_HOME` seleciona uma biblioteca separada.
 
 | Opção de `profile create` | Uso |
 | --- | --- |
@@ -252,7 +258,7 @@ O teste também se aplica a endereços enviados pelo painel em perfis com proxy 
 
 | Sintoma | O que verificar |
 | --- | --- |
-| O aplicativo não encontra o Node.js | Confira `node --version` no Terminal. O app procura no `PATH`, nas instalações do asdf, em `/opt/homebrew/bin` e em `/usr/local/bin`. Reinicie o app após instalar. |
+| O aplicativo não encontra o Node.js | O DMG inclui o Node.js. Se você compilou o aplicativo, confira `node --version` no Terminal. O app procura no `PATH`, nas instalações do asdf, em `/opt/homebrew/bin` e em `/usr/local/bin`. Reinicie o app após instalar. |
 | O Playwright está disponível, mas o Firefox não abre | Na raiz do projeto, execute `npm ci` e `npm run firefox` para a versão incluída. Para a versão gerenciada, use **Atualizar** em **Provedores**. |
 | As versões disponíveis não aparecem | Confira a conexão com npm, PyPI e GitHub. Se o GitHub limitar as consultas, aguarde a renovação da cota antes de usar **Verificar versões** para o Obscura. |
 | A atualização está bloqueada | Pare todos os perfis da integração. O Playwright compartilha o pacote entre Chrome e Firefox. |
