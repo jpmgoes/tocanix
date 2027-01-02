@@ -52,6 +52,7 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
     use Request::*;
     match &req {
         Command(p, ..)
+        | Clipboard(p, ..)
         | Pointer(p, ..)
         | Frame(p, ..)
         | Tabs(p, ..)
@@ -64,7 +65,9 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
         Load => {
             let lib = Library::load()?;
             lib.language.activate();
-            json!(lib)
+            let mut data = json!(lib);
+            data["supports_favicons"] = json!(true);
+            data
         }
         Scan(revision) => json!(session::scan(revision)?),
         Save(p, expected) => json!(Library::update(
@@ -124,10 +127,32 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
             e.save_defaults(&flags)?;
             Value::Null
         }
+        Addon(p, params) => {
+            ensure!(
+                !REMOTE.load(std::sync::atomic::Ordering::Relaxed),
+                l::panel_unavailable()
+            );
+            profile_ok(&p)?;
+            let data = session::addon(&p, params)?;
+            if data["base64"].is_string() {
+                return image(id, Value::Null, session::panel_pixels(&data)?);
+            }
+            data
+        }
+        Extensions(p) => {
+            ensure!(
+                !REMOTE.load(std::sync::atomic::Ordering::Relaxed),
+                l::window_invalid()
+            );
+            let lib = Library::read()?;
+            ensure!(lib.profiles.contains(&p), l::profile_changed());
+            session::start(&session::extension_window(p)?)?;
+            Value::Null
+        }
         Start(p) => {
             let lib = Library::read()?;
             ensure!(lib.profiles.contains(&p), l::profile_changed());
-            session::start(&p)?;
+            session::start_local(&p, !REMOTE.load(std::sync::atomic::Ordering::Relaxed))?;
             Value::Null
         }
         Stop(p) => {
@@ -150,6 +175,7 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
                         | "back"
                         | "forward"
                         | "reload"
+                        | "shortcut"
                         | "press"
                         | "scroll"
                         | "mouse_click"
@@ -164,7 +190,9 @@ fn dispatch(id: u64, req: Request) -> Result<()> {
             session::browser_command(&p, &action, params, &mut selected)?;
             json!(selected)
         }
+        Clipboard(p, tab, params) => json!(session::clipboard(&p, tab.as_deref(), params)?),
         Pointer(p, tab, x, y) => json!(session::pointer_move(&p, tab.as_deref(), x, y)?),
+        Favicons(p, urls) => json!(session::favicons::lookup(&p, urls)?),
         Frame(p, tab) => {
             let frame = session::frame(&p, tab.as_deref())?;
             return image(id, json!((frame.tabs, frame.index)), frame.pixels);
@@ -212,9 +240,13 @@ fn serve() {
     while let Ok((id, req)) = protocol::read::<(u64, Request)>(&mut input) {
         let queue = match req {
             Request::Manage(..)
+            | Request::Favicons(..)
             | Request::Latest(..)
+            | Request::Extensions(_)
+            | Request::Addon(..)
             | Request::Start(_)
             | Request::Check(_)
+            | Request::Clipboard(..)
             | Request::Command(..) => &slow,
             Request::Frame(..) | Request::Thumbnail(..) | Request::Tabs(..) => &previews,
             _ => &normal,

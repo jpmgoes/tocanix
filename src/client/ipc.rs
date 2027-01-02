@@ -22,6 +22,7 @@ type Pending = Arc<Mutex<HashMap<u64, Sender<Message>>>>;
 pub struct Connection {
     events: Mutex<std::collections::VecDeque<session::AgentEvent>>,
     online: AtomicBool,
+    favicons: AtomicBool,
     input: Mutex<ChildStdin>,
     pending: Pending,
     sequence: AtomicU64,
@@ -49,6 +50,9 @@ pub fn events() -> Vec<session::AgentEvent> {
     current()
         .map(|conn| conn.events.lock().unwrap().drain(..).collect())
         .unwrap_or_default()
+}
+pub fn supports_favicons() -> bool {
+    current().is_some_and(|c| c.favicons.load(Ordering::Acquire))
 }
 pub fn available() -> bool {
     current().is_some_and(|c| c.online.load(Ordering::Acquire))
@@ -106,6 +110,7 @@ pub fn open(target: &server::Endpoint) -> Result<(Arc<Connection>, Library)> {
     let service = Arc::new(Connection {
         events: Mutex::default(),
         online: AtomicBool::new(true),
+        favicons: AtomicBool::new(false),
         input,
         pending,
         sequence: AtomicU64::new(1),
@@ -188,7 +193,11 @@ pub fn open(target: &server::Endpoint) -> Result<(Arc<Connection>, Library)> {
     if hello.as_str() != Some(env!("CARGO_PKG_VERSION")) {
         bail!(l::server_version(env!("CARGO_PKG_VERSION")));
     }
-    let lib: Library = serde_json::from_value(exchange_on(&service, Request::Load, |_| {})?.0)?;
+    let data = exchange_on(&service, Request::Load, |_| {})?.0;
+    service
+        .favicons
+        .store(data["supports_favicons"] == true, Ordering::Release);
+    let lib: Library = serde_json::from_value(data)?;
     anyhow::ensure!(
         lib.theme < 3 && lib.profiles.iter().all(|p| p.color < session::TONES.len()),
         l::read_failed(l::incomplete())
@@ -286,4 +295,15 @@ pub fn thumbnail(p: Profile, tab: String, detailed: bool) -> Result<::image::Rgb
     exchange(Request::Thumbnail(p, tab, detailed), |_| {})?
         .1
         .context(l::no_image())
+}
+
+pub fn addon_frame(p: &Profile, token: &str) -> Result<Option<::image::RgbaImage>> {
+    let (data, pixels) = exchange(
+        Request::Addon(p.clone(), json!({"op":"frame","token":token})),
+        |_| {},
+    )?;
+    if data["finished"] == true {
+        return Ok(None);
+    }
+    Ok(Some(pixels.context(l::no_image())?))
 }

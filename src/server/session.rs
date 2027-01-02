@@ -22,6 +22,10 @@ use url::Url;
 use uuid::Uuid;
 
 pub use crate::shared::{Engine, Library, Mode, Profile, TONES, Tab, address, parse_color};
+#[path = "favicons.rs"]
+pub mod favicons;
+#[path = "shortcuts.rs"]
+mod shortcuts;
 impl Profile {
     fn socket(&self) -> PathBuf {
         if self.engine == Engine::Camoufox {
@@ -417,7 +421,24 @@ pub(crate) fn bridge_dir() -> PathBuf {
         env!("CARGO_MANIFEST_DIR").into()
     }
 }
+// Native permission prompts and toolbar popups live outside page captures.
+// Keep the same persistent data and proxy without changing launch preferences.
+pub fn extension_window(mut p: Profile) -> Result<Profile> {
+    ensure!(!p.external, l::owned_terminal());
+    ensure!(!p.proxy_pending, l::connection_needed());
+    p.validate()?;
+    p.url = p
+        .engine
+        .extension_store()
+        .context(l::window_invalid())?
+        .to_owned();
+    p.mode = Mode::Window;
+    Ok(p)
+}
 pub fn start(p: &Profile) -> Result<()> {
+    start_local(p, false)
+}
+pub fn start_local(p: &Profile, desktop: bool) -> Result<()> {
     ensure!(!p.external, l::owned_terminal());
     ensure!(!p.proxy_pending, l::connection_needed());
     p.validate()?;
@@ -477,7 +498,8 @@ pub fn start(p: &Profile) -> Result<()> {
         cmd.env("PLAYWRIGHT_BROWSERS_PATH", base.join("browsers"));
     }
     cmd.stderr(Stdio::null()).process_group(0);
-    if p.engine == Engine::Camoufox {
+    let panel = (desktop && p.embedded_extensions()).then(|| panel_socket(p));
+    if p.engine == Engine::Camoufox && panel.is_none() {
         if let Some(slot) = &install.dir {
             cmd.env("HOME", slot.join("home"))
                 .arg(slot.join("node_modules/camoufox-cli/dist/cli.js"));
@@ -550,14 +572,43 @@ pub fn start(p: &Profile) -> Result<()> {
             install.dir.clone().unwrap_or_else(bridge_dir)
         };
         if !python {
-            cmd.args(["-e", include_str!("bridge.cjs")]);
+            if let Some(socket) = &panel {
+                if owned_socket(socket) {
+                    fs::remove_file(socket)?;
+                }
+                if p.engine == Engine::Camoufox
+                    && let Some(slot) = &install.dir
+                {
+                    cmd.env("HOME", slot.join("home"));
+                }
+            }
+            cmd.args([
+                "-e",
+                concat!(
+                    include_str!("addon-panel.cjs"),
+                    "\n",
+                    include_str!("bridge.cjs")
+                ),
+            ]);
         }
+        let cli = if p.engine == Engine::Camoufox {
+            Some(match &install.dir {
+                Some(dir) => dir.join("node_modules/camoufox-cli/dist"),
+                None => bin("camoufox-cli")?
+                    .canonicalize()?
+                    .parent()
+                    .context(l::panel_unavailable())?
+                    .to_owned(),
+            })
+        } else {
+            None
+        };
         let mut child = cmd
             .current_dir(base)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()?;
-        let config = json!({"inspect":include_str!("inspect.js"),"install":install.dir,"options":options,"socket":socket,"dir":dir,"engine":p.engine,"mode":p.mode,"proxy":effective_proxy});
+        let config = json!({"cli":cli,"panel":panel,"id":p.id,"clipboard":include_str!("clipboard.js"),"pageIcon":include_str!("page-icon.js"),"inspect":include_str!("inspect.js"),"install":install.dir,"options":options,"socket":socket,"dir":dir,"engine":p.engine,"mode":p.mode,"proxy":effective_proxy});
         child
             .stdin
             .take()
@@ -601,6 +652,8 @@ pub fn start(p: &Profile) -> Result<()> {
             bail!(l::proxy_lost());
         }
         result.context(l::start_page_failed())?;
+    } else {
+        shortcuts::show(p, None)?;
     }
     Ok(())
 }
@@ -616,7 +669,11 @@ pub fn query(p: &Profile, action: &str, params: Value, tab: &str) -> Result<Valu
     request(p, action, params, Some(tab))
 }
 fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Result<Value> {
-    let trace = (!matches!(action, "tabs" | "screenshot" | "mouse_move" | "eval")).then(|| {
+    let trace = (!matches!(
+        action,
+        "tabs" | "screenshot" | "mouse_move" | "eval" | "clipboard" | "favicons"
+    ))
+    .then(|| {
         Trace::begin(
             Some(p),
             activity::provider(p),
@@ -646,6 +703,59 @@ fn request(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> Resul
     }
     Ok(v["data"].clone())
 }
+fn panel_socket(p: &Profile) -> PathBuf {
+    root().join(format!("{}.ext", p.id))
+}
+pub fn addon(p: &Profile, params: Value) -> Result<Value> {
+    p.validate()?;
+    ensure!(p.embedded_extensions() && p.live(), l::panel_unavailable());
+    let path = panel_socket(p);
+    ensure!(owned_socket(&path), l::panel_restart());
+    let mut socket = UnixStream::connect(path).context(l::panel_restart())?;
+    socket.set_read_timeout(Some(Duration::from_secs(12)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(2)))?;
+    ensure!(params.to_string().len() < 65535, l::clipboard_large());
+    writeln!(socket, "{params}")?;
+    let mut line = String::new();
+    BufReader::new(socket.take(32 * 1024 * 1024)).read_line(&mut line)?;
+    let mut data: Value = serde_json::from_str(&line).context(l::panel_unavailable())?;
+    ensure!(data["success"] == true, l::panel_unavailable());
+    Ok(data["data"].take())
+}
+pub fn panel_pixels(data: &Value) -> Result<image::RgbaImage> {
+    let bytes = STANDARD.decode(data["base64"].as_str().context(l::no_image())?)?;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    reader.limits(limits);
+    Ok(reader.decode()?.into_rgba8())
+}
+// The host clipboard is accessed by the desktop only. This operation edits
+// the selected page and never stores, logs, or echoes pasted text.
+pub fn clipboard(p: &Profile, tab: Option<&str>, params: Value) -> Result<Option<String>> {
+    let op = params["op"].as_str().context(l::browser_error())?;
+    let copy = matches!(op, "copy" | "cut");
+    ensure!(
+        matches!(op, "copy" | "cut" | "select" | "paste" | "range"),
+        l::browser_error()
+    );
+    ensure!(
+        params["text"].as_str().unwrap_or_default().len() <= 1024 * 1024,
+        l::clipboard_large()
+    );
+    let result = if p.engine == Engine::Camoufox {
+        let expression = format!("({})({params})", include_str!("clipboard.js"));
+        request(p, "eval", json!({"expression":expression}), tab)?
+    } else {
+        request(p, "clipboard", params, tab)?
+    };
+    Ok(result["result"]
+        .as_str()
+        .filter(|s| copy && !s.is_empty() && s.len() <= 4 * 1024 * 1024)
+        .map(str::to_owned))
+}
+
 pub fn list_tabs(p: &Profile, selected: Option<&str>) -> Result<Vec<Tab>> {
     let mut data = request(p, "tabs", json!({}), selected)?;
     serde_json::from_value(data["tabs"].take()).context(l::no_tab())
@@ -687,6 +797,18 @@ pub fn browser_command(
     params: Value,
     selected: &mut Option<String>,
 ) -> Result<()> {
+    if action == "shortcut" {
+        return shortcuts::update(p, selected.as_deref(), params);
+    }
+    if p.engine == Engine::Camoufox
+        && !p.external
+        && action == "reload"
+        && list_tabs(p, selected.as_deref())?
+            .iter()
+            .any(|t| t.active && t.url == "about:blank" && t.title == l::tab_new())
+    {
+        return shortcuts::show(p, selected.as_deref());
+    }
     // Native history includes links clicked inside a page. The CLI's own
     // back/forward history only covers URLs opened by its navigation commands.
     if p.engine == Engine::Camoufox && matches!(action, "back" | "forward") {
@@ -718,6 +840,7 @@ pub fn browser_command(
         let name = fresh_name();
         request(p, "open", json!({"url":"about:blank"}), Some(&name))?;
         *selected = Some(name);
+        shortcuts::show(p, selected.as_deref())?;
         return Ok(());
     }
     let mut tabs = list_tabs(p, selected.as_deref())?;
@@ -744,6 +867,7 @@ pub fn browser_command(
         let name = fresh_name();
         request(p, "open", json!({"url":"about:blank"}), Some(&name))?;
         *selected = Some(name);
+        shortcuts::show(p, selected.as_deref())?;
     } else if active || tabs.iter().all(|t| t.tab.is_none()) {
         let next = &tabs[index.min(tabs.len() - 1)];
         let name = next.tab.clone().unwrap_or_else(fresh_name);
@@ -849,6 +973,32 @@ pub fn interact(p: &Profile, action: &str, params: Value, tab: Option<&str>) -> 
 #[cfg(test)]
 mod preferences {
     use super::*;
+    #[test]
+    fn extension_window_is_ephemeral_and_keeps_proxy() {
+        for engine in [Engine::Camoufox, Engine::Firefox, Engine::Chrome] {
+            let mut p = Profile::new("Test", engine, Mode::Inside, 0);
+            p.proxy = "socks5://localhost:1080".to_string();
+            let win = extension_window(p.clone()).unwrap();
+            assert_eq!(win.mode, Mode::Window);
+            assert_eq!(win.key(), p.key());
+            assert_eq!(win.proxy, p.proxy);
+            assert_eq!(win.url, engine.extension_store().unwrap());
+            assert_eq!(p.mode, Mode::Inside);
+            assert_ne!(win.url, p.url);
+        }
+    }
+    #[test]
+    fn extension_window_respects_profile_restrictions() {
+        let mut p = Profile::new("Test", Engine::Camoufox, Mode::Inside, 0);
+        p.external = true;
+        assert!(extension_window(p.clone()).is_err());
+        p.external = false;
+        p.proxy_pending = true;
+        assert!(extension_window(p.clone()).is_err());
+        p.proxy_pending = false;
+        p.engine = Engine::Obscura;
+        assert!(extension_window(p).is_err());
+    }
     #[test]
     fn old_libraries_keep_sound_enabled_and_mute_round_trips() {
         let mut lib: Library = serde_json::from_str(r#"{"profiles":[],"theme":2}"#).unwrap();

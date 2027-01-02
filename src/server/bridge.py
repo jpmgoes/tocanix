@@ -91,6 +91,18 @@ async def serve(ctx):
         pages = ctx.pages
         if action == "tabs":
             return {"tabs":await asyncio.gather(*(tab_info(q,i) for i,q in enumerate(pages)))}
+        if action == "favicons":
+            async def icon(url):
+                q = next((q for q in pages if q.url == url), None)
+                if q:
+                    try:
+                        png = await q.evaluate(cfg["pageIcon"], url)
+                        if isinstance(png, str) and len(png) <= 16384:
+                            return png
+                    except Exception:
+                        pass
+                return None
+            return {"icons": await asyncio.gather(*(icon(url) for url in p["urls"]))}
         if action == "agent_new":
             q = await ctx.new_page()
             await resize(q)
@@ -156,6 +168,10 @@ async def serve(ctx):
             await method(wait_until="domcontentloaded", timeout=18000)
         elif action == "mouse_click":
             await page.mouse.click(p["x"],p["y"])
+        elif action == "clipboard":
+            if p.get("tab") and str(id(page)) != p["tab"]:
+                return {"result":None}
+            return {"result":await page.evaluate(cfg["clipboard"],p)}
         elif action == "press":
             await page.keyboard.press(p["key"])
         elif action == "scroll":
@@ -182,7 +198,7 @@ async def serve(ctx):
         finally:
             writer.close()
 
-    async with await asyncio.start_unix_server(receive, path=cfg["socket"]) as server:
+    async with await asyncio.start_unix_server(receive, path=cfg["socket"], limit=8*1024*1024) as server:
         await done.wait()
         server.close()
     Path(cfg["socket"]).unlink(missing_ok=True)

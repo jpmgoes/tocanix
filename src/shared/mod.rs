@@ -119,6 +119,8 @@ pub struct Profile {
     pub proxy_pending: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tab_grid: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disable_extension_panel: bool,
     pub color: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_color: Option<String>,
@@ -142,10 +144,17 @@ impl Profile {
             proxy: String::new(),
             proxy_pending: false,
             tab_grid: false,
+            disable_extension_panel: false,
             url: "about:blank".into(),
             flags: String::new(),
             external: false,
         }
+    }
+    pub fn embedded_extensions(&self) -> bool {
+        !self.external
+            && self.mode != Mode::Window
+            && !self.disable_extension_panel
+            && self.engine.extension_store().is_some()
     }
     pub fn legacy_label(&self) -> bool {
         self.group.eq_ignore_ascii_case("Crash") && self.note.trim().eq_ignore_ascii_case("spk")
@@ -338,6 +347,15 @@ impl Engine {
     pub fn proxy(self) -> bool {
         !matches!(self, BrowserUse | Skyvern)
     }
+    pub fn extension_store(self) -> Option<&'static str> {
+        match self {
+            Self::Camoufox | Self::Firefox => {
+                Some("https://addons.mozilla.org/firefox/extensions/")
+            }
+            Self::Chrome => Some("https://chromewebstore.google.com/category/extensions"),
+            _ => None,
+        }
+    }
     pub fn window(self) -> bool {
         self != Obscura
     }
@@ -500,5 +518,51 @@ pub struct Installed {
 impl Installed {
     pub fn ready(&self) -> bool {
         !self.version.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod extension_preferences {
+    use super::*;
+
+    #[test]
+    fn old_profiles_default_to_the_embedded_panel_and_persist_opt_out() {
+        let mut p = Profile::new("QA", Engine::Camoufox, Mode::Inside, 0);
+        let v = serde_json::to_value(&p).unwrap();
+        assert!(v.get("disable_extension_panel").is_none());
+        assert!(
+            serde_json::from_value::<Profile>(v)
+                .unwrap()
+                .embedded_extensions()
+        );
+        p.disable_extension_panel = true;
+        let saved = serde_json::to_vec(&p).unwrap();
+        assert!(
+            !serde_json::from_slice::<Profile>(&saved)
+                .unwrap()
+                .embedded_extensions()
+        );
+    }
+
+    #[test]
+    fn only_supported_embedded_profiles_use_the_panel() {
+        for engine in [Engine::Chrome, Engine::Firefox, Engine::Camoufox] {
+            let mut p = Profile::new("QA", engine, Mode::Inside, 0);
+            assert!(p.embedded_extensions());
+            p.mode = Mode::Window;
+            assert!(!p.embedded_extensions());
+            p.mode = Mode::Inside;
+            p.external = true;
+            assert!(!p.embedded_extensions());
+        }
+        for engine in [
+            Engine::BrowserUse,
+            Engine::Crawl4AI,
+            Engine::Skyvern,
+            Engine::Obscura,
+            Engine::CloakBrowser,
+        ] {
+            assert!(!Profile::new("QA", engine, Mode::Inside, 0).embedded_extensions());
+        }
     }
 }

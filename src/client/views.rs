@@ -1,4 +1,6 @@
 use super::*;
+#[path = "addon_view.rs"]
+mod addon_view;
 #[path = "catalog_view.rs"]
 mod catalog_view;
 #[path = "color_view.rs"]
@@ -30,6 +32,34 @@ fn lazy_rows(
         }),
     )
     .size_full()
+}
+
+fn extension_icon(fg: Rgba) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            let pt = |x, y| b.origin + point(px(x), px(y));
+            let mut path = PathBuilder::stroke(px(1.45));
+            path.move_to(pt(1.5, 4.5));
+            path.line_to(pt(5.1, 4.5));
+            path.cubic_bezier_to(pt(9.1, 4.5), pt(3.6, 0.), pt(10.6, 0.));
+            path.line_to(pt(12., 4.5));
+            path.line_to(pt(12., 7.2));
+            path.cubic_bezier_to(pt(12., 11.2), pt(16.5, 5.7), pt(16.5, 12.7));
+            path.line_to(pt(12., 14.8));
+            path.line_to(pt(8.7, 14.8));
+            path.cubic_bezier_to(pt(4.7, 14.8), pt(10.2, 10.3), pt(3.2, 10.3));
+            path.line_to(pt(1.5, 14.8));
+            path.line_to(pt(1.5, 11.5));
+            path.cubic_bezier_to(pt(1.5, 7.5), pt(6., 13.), pt(6., 6.));
+            path.close();
+            if let Ok(p) = path.build() {
+                window.paint_path(p, fg);
+            }
+        },
+    )
+    .size(px(17.))
+    .flex_shrink_0()
 }
 
 fn running_icon(fg: Rgba) -> impl IntoElement {
@@ -923,7 +953,53 @@ impl Desk {
         let is_busy = self.pending.contains(&key);
         let q = p.clone();
         let r = p.clone();
-        let mut actions = row().w(px(178.)).justify_end().gap_2().flex_shrink_0();
+        let mut actions = row()
+            .w(px(if active && p.embedded_extensions() {
+                232.
+            } else {
+                216.
+            }))
+            .justify_end()
+            .gap_2()
+            .flex_shrink_0();
+        let active_mode = self
+            .active
+            .iter()
+            .find(|s| s.id == p.id && s.engine == p.engine)
+            .map_or(p.mode, |s| s.mode);
+        let mut r = r;
+        r.mode = active_mode;
+        if !is_busy
+            && (!active || r.embedded_extensions())
+            && (r.embedded_extensions() || r.mode == Mode::Window)
+            && !p.external
+            && !p.proxy_pending
+            && !self.servers.current.remote
+            && p.engine.extension_store().is_some()
+        {
+            let profile = r.clone();
+            let embedded = profile.embedded_extensions();
+            actions = actions.child(
+                button(format!("extensions-{key}"), c, cx, move |s, w, cx| {
+                    if active {
+                        s.show_panel(profile.clone(), w, cx);
+                    } else {
+                        s.launch_profile(profile.clone(), true);
+                    }
+                })
+                .w(px(32.))
+                .px_0()
+                .child(extension_icon(c.accent))
+                .tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(if embedded {
+                        l::panel_title()
+                    } else {
+                        l::extension_open()
+                    })
+                    .build(w, cx)
+                }),
+            );
+        }
         if is_busy {
             actions = actions
                 .child(busy(format!("loading-{key}"), c))
@@ -999,7 +1075,7 @@ impl Desk {
         let info = if p.external {
             l::cli_session()
         } else {
-            p.mode.label()
+            active_mode.label()
         };
         let proxy = if p.external {
             l::external()
@@ -1400,6 +1476,52 @@ impl Desk {
                     .child(modes)
                     .child(label(desc, 13., c.muted)),
             )
+            .when(
+                engine.extension_store().is_some()
+                    && !self.servers.current.remote
+                    && !d.external
+                    && d.mode != Mode::Window,
+                |view| {
+                    let on = !d.disable_extension_panel;
+                    view.child(
+                        row()
+                            .gap_3()
+                            .flex_shrink_0()
+                            .p_2()
+                            .rounded(px(10.))
+                            .bg(c.rail)
+                            .child(extension_icon(c.accent))
+                            .child(
+                                col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_1()
+                                    .child(title(l::panel_toggle(), 14., c.fg))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(c.muted)
+                                            .child(l::panel_help()),
+                                    ),
+                            )
+                            .child(
+                                button("addon-toggle", c, cx, |s, _, _| {
+                                    if let Some(ed) = s.editor.as_mut() {
+                                        ed.draft.disable_extension_panel =
+                                            !ed.draft.disable_extension_panel;
+                                    }
+                                })
+                                .bg(if on { c.tint } else { c.card })
+                                .child(dot(if on { c.green } else { c.muted }))
+                                .child(title(
+                                    if on { l::panel_on() } else { l::panel_off() },
+                                    13.,
+                                    if on { c.accent } else { c.muted },
+                                )),
+                            ),
+                    )
+                },
+            )
             .child(address_fields)
             .when(
                 e.needs_direct() || (d.proxy_pending && text(&e.proxy, cx).is_empty()),
@@ -1685,6 +1807,25 @@ impl Desk {
         ))
     }
     fn release_pointer(&mut self, event: &MouseUpEvent) {
+        if let Some((ax, ay)) = self.viewer.as_mut().and_then(|v| v.anchor.take()) {
+            let Some((x, y)) = self.page_coords(event.position, true) else {
+                return;
+            };
+            if ax.abs_diff(x).max(ay.abs_diff(y)) < 5 {
+                self.send("mouse_click", json!({"x":ax,"y":ay,"count":1}));
+                if event.click_count < 2 {
+                    return;
+                }
+            }
+            if let Some(t) = self.viewer.as_ref().and_then(|v| v.tabs.get(v.index)) {
+                self.send(
+                    "clipboard",
+                    json!({"op":"range","tab":t.tab,"expected":t.url,
+                    "from":[ax,ay],"to":[x,y],"count":event.click_count.clamp(1,3)}),
+                );
+            }
+            return;
+        }
         if let Some(v) = self.viewer.as_mut()
             && std::mem::take(&mut v.dragging)
             && let Some((x, y)) = self.page_coords(event.position, true)
@@ -1725,7 +1866,14 @@ impl Desk {
                 .min_w_0()
                 .px(px(5.))
                 .h(px(28.))
-                .child(icon(I::Globe, fg))
+                .child(match v.icons.get(&tab.url) {
+                    Some(site) => img(site)
+                        .size(px(16.))
+                        .flex_shrink_0()
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element(),
+                    None => icon(I::Globe, fg).into_any_element(),
+                })
                 .child(
                     label(caption, 12.5, if on { c.fg } else { c.muted })
                         .flex_1()
@@ -1745,6 +1893,74 @@ impl Desk {
                 .tooltip(|w, cx| {
                     gpui_component::tooltip::Tooltip::new(l::tab_close()).build(w, cx)
                 }),
+            )
+    }
+    fn finish_shortcut(&self, save: bool, cx: &App) {
+        if let Some((name, url)) = self.viewer.as_ref().and_then(|v| v.shortcut.as_ref()) {
+            self.send(
+                "shortcut",
+                json!({"save":save,"title":text(name,cx),"url":text(url,cx)}),
+            );
+        }
+    }
+    fn shortcut_modal(
+        &self,
+        name: &InputBox,
+        url: &InputBox,
+        c: Palette,
+        w: &Window,
+        cx: &mut Cx,
+    ) -> Div {
+        row()
+            .absolute()
+            .inset_0()
+            .justify_center()
+            .bg(shade(c.fg, 0.28))
+            .occlude()
+            .child(
+                col()
+                    .w(px(414.))
+                    .p_5()
+                    .rounded(px(18.))
+                    .bg(c.card)
+                    .shadow_lg()
+                    .gap_2()
+                    .child(row().gap_2().child(icon(I::Plus, c.accent)).child(title(
+                        l::shortcut_add(),
+                        18.,
+                        c.fg,
+                    )))
+                    .child(heading(l::shortcut_name(), c))
+                    .child(row().child(entry(name, c, w, cx)))
+                    .child(heading(l::shortcut_url(), c))
+                    .child(row().child(entry(url, c, w, cx)))
+                    .child(
+                        row()
+                            .mt_2()
+                            .gap_2()
+                            .child(spacer())
+                            .child(
+                                button("shortcut-cancel", c, cx, |s, _, cx| {
+                                    s.finish_shortcut(false, cx)
+                                })
+                                .child(title(
+                                    l::cancel(),
+                                    14.,
+                                    c.muted,
+                                )),
+                            )
+                            .child(
+                                button("shortcut-save", c, cx, |s, _, cx| {
+                                    s.finish_shortcut(true, cx)
+                                })
+                                .bg(c.tint)
+                                .child(title(
+                                    l::save(),
+                                    14.,
+                                    c.accent,
+                                )),
+                            ),
+                    ),
             )
     }
     fn viewer(&self, v: &Viewer, c: Palette, w: &Window, cx: &mut Cx) -> Div {
@@ -1822,6 +2038,34 @@ impl Desk {
         toolbar = toolbar.child(entry(&v.location, c, w, cx)).child(
             button("visit", c, cx, |s, w, cx| s.go(w, cx)).child(title(l::go(), 14., c.accent)),
         );
+        if let Some(store) = v.profile.engine.extension_store()
+            && !v.profile.external
+            && (v.profile.mode == Mode::Window || v.profile.embedded_extensions())
+            && !self.servers.current.remote
+        {
+            let native = v.profile.mode == Mode::Window;
+            let profile = v.profile.clone();
+            toolbar = toolbar.child(
+                button("extension-store", c, cx, move |s, w, cx| {
+                    if native {
+                        s.send("reopen", json!({"url": store}));
+                    } else {
+                        s.show_panel(profile.clone(), w, cx);
+                    }
+                })
+                .w(px(34.))
+                .px_0()
+                .child(extension_icon(c.accent))
+                .tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(if native {
+                        l::extension_open()
+                    } else {
+                        l::panel_title()
+                    })
+                    .build(w, cx)
+                }),
+            );
+        }
         let expand = {
             button("expand", c, cx, |s, _, _| {
                 if let Some(v) = s.viewer.as_mut() {
@@ -1835,7 +2079,19 @@ impl Desk {
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(expand_hint).build(w, cx))
         };
         let tabs = if v.grid() {
-            tabs.child(expand)
+            let profile = v.profile.clone();
+            tabs.when(
+                profile.embedded_extensions() && !self.servers.current.remote,
+                |t| {
+                    t.child(
+                        button("addon-grid", c, cx, move |s, w, cx| {
+                            s.show_panel(profile.clone(), w, cx)
+                        })
+                        .child(extension_icon(c.accent)),
+                    )
+                },
+            )
+            .child(expand)
         } else {
             toolbar = toolbar.child(expand);
             tabs
@@ -1919,8 +2175,11 @@ impl Desk {
                 let Some(v)=s.viewer.as_mut() else{return};
                 v.focus.focus(w);
                 v.dragging=v.profile.engine!=Engine::Camoufox;
-                let action=if v.dragging{"mouse_down"}else{"mouse_click"};
-                s.send(action,json!({"x":x,"y":y,"count":ev.click_count.clamp(1,3)}));
+                if v.dragging {
+                    s.send("mouse_down",json!({"x":x,"y":y,"count":ev.click_count.clamp(1,3)}));
+                } else {
+                    v.anchor=Some((x,y));
+                }
             }))
             .on_mouse_up(MouseButton::Left,cx.listener(|s,ev:&MouseUpEvent,_,_|s.release_pointer(ev)))
             .on_mouse_up_out(MouseButton::Left,cx.listener(|s,ev:&MouseUpEvent,_,_|s.release_pointer(ev)))
@@ -2083,6 +2342,74 @@ impl Render for Desk {
             .font(font_for(false))
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, w, cx| {
                 let k = &ev.keystroke;
+                if let Some(a) = &s.panel {
+                    if k.key == "escape" || (k.modifiers.platform && k.key == "w") {
+                        s.close_panel(w);
+                        cx.notify();
+                    } else {
+                        a.key(k, cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                // Keep GPUI's native editing shortcuts for address and dialog fields.
+                if k.modifiers.platform
+                    && !k.modifiers.control
+                    && !k.modifiers.alt
+                    && let Some(v) = s.viewer.as_ref()
+                    && !v.grid()
+                    && v.shortcut.is_none()
+                    && v.focus.is_focused(w)
+                    && let Some(tab) = v.tabs.get(v.index)
+                    && let Some(op) = match (k.key.as_str(), k.modifiers.shift) {
+                        ("v", _) => Some("paste"),
+                        ("c", false) => Some("copy"),
+                        ("x", false) => Some("cut"),
+                        ("a", false) => Some("select"),
+                        _ => None,
+                    }
+                {
+                    cx.stop_propagation();
+                    let text = if op == "paste" {
+                        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+                        else {
+                            return;
+                        };
+                        if text.len() > 1024 * 1024 {
+                            s.warn(l::clipboard_large());
+                            return;
+                        }
+                        Some(text)
+                    } else {
+                        None
+                    };
+                    s.send(
+                        "clipboard",
+                        json!({"op":op,"tab":tab.tab,"expected":tab.url,"text":text}),
+                    );
+                    return;
+                }
+                if let Some((name, url)) = s.viewer.as_ref().and_then(|v| v.shortcut.as_ref()) {
+                    match k.key.as_str() {
+                        "escape" => s.finish_shortcut(false, cx),
+                        "enter" if name.focus_handle(cx).is_focused(w) => {
+                            url.update(cx, |i, cx| i.focus(w, cx))
+                        }
+                        "enter" => s.finish_shortcut(true, cx),
+                        "tab" => {
+                            let next = if name.focus_handle(cx).is_focused(w) {
+                                url
+                            } else {
+                                name
+                            };
+                            next.update(cx, |i, cx| i.focus(w, cx));
+                        }
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if s.tags.menu.is_some() {
                     if s.tag_key(k.key.as_str(), w) {
                         cx.stop_propagation();
@@ -2271,6 +2598,12 @@ impl Render for Desk {
         if let Some(picker) = self.picker() {
             screen = screen.child(self.color_panel(picker, c, w, cx));
         }
+        if let Some((name, url)) = self.viewer.as_ref().and_then(|v| v.shortcut.as_ref()) {
+            screen = screen.child(self.shortcut_modal(name, url, c, w, cx));
+        }
+        if let Some(panel) = &self.panel {
+            screen = screen.child(self.panel_view(panel, c, cx));
+        }
         if let Some((msg, at)) = &self.notice {
             let enter = ease(*at)
                 * if self.read_only {
@@ -2293,11 +2626,25 @@ impl Render for Desk {
                     .px_4()
                     .py_2()
                     .gap_3()
-                    .max_w(px(570.))
+                    .w(px(
+                        (f32::from(w.viewport_size().width) - 60.).clamp(140., 570.)
+                    ))
                     .bg(c.card)
                     .opacity(enter)
                     .child(icon(I::Info, c.accent))
-                    .child(div().text_color(c.fg).text_size(px(14.)).child(msg.clone()))
+                    .child(
+                        div()
+                            .id("toast-body")
+                            .flex_1()
+                            .min_w_0()
+                            .max_h(px((f32::from(w.viewport_size().height) * 0.4).max(40.)))
+                            .overflow_y_scroll()
+                            .text_color(c.fg)
+                            .text_size(px(14.))
+                            .line_height(px(20.))
+                            .whitespace_normal()
+                            .child(msg.clone()),
+                    )
                     .child(
                         button("dismiss", c, cx, |s, _, _| s.notice = None)
                             .child(icon(I::Close, c.muted)),

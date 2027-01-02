@@ -1,8 +1,10 @@
 use tocanix::locale as l;
+mod addons;
 mod catalog;
 mod connection;
 use connection::Protocol;
 mod cursors;
+mod favicons;
 mod ipc;
 mod monitor;
 mod server;
@@ -46,13 +48,16 @@ enum Event {
     Server(Box<server::Attempt>),
     ServerDown,
     Board(monitor::Update),
+    Favicons(favicons::Batch),
     GridTabs(u64, Vec<session::Tab>),
     Version(Engine, Option<String>),
     Progress(Engine, String),
     Package(Engine, Outcome),
     Navigating(u64, bool),
     Scan(u64, Option<Snapshot>),
-    Launch(Profile, Outcome),
+    Launch(Profile, Outcome, bool),
+    Addon(uuid::Uuid, addons::Update),
+    Popup(u64, uuid::Uuid),
     Closed(String, Outcome),
     Check(String, String, Outcome),
     Notice(u64, String),
@@ -66,6 +71,7 @@ enum Event {
         usize,
     ),
     Cursor(u64, CursorStyle),
+    Copied(u64, String),
 }
 struct Editor {
     draft: Profile,
@@ -81,6 +87,8 @@ struct Editor {
     flags: InputBox,
 }
 struct Viewer {
+    icons: favicons::Icons,
+    shortcut: Option<(InputBox, InputBox)>,
     grid: Arc<AtomicBool>,
     from_monitor: bool,
     navigating: bool,
@@ -97,6 +105,7 @@ struct Viewer {
     pointer: Arc<std::sync::Mutex<Option<(u32, u32)>>>,
     cursor: CursorStyle,
     dragging: bool,
+    anchor: Option<(u32, u32)>,
     expanded: bool,
     closed: Vec<String>,
 
@@ -131,6 +140,7 @@ struct Desk {
     search: InputBox,
     editor: Option<Editor>,
     viewer: Option<Viewer>,
+    panel: Option<addons::Panel>,
     notice: Option<(String, Instant)>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
@@ -230,6 +240,7 @@ impl Desk {
                             s.handle(ev, w, cx);
                         }
                         s.tick_board(w);
+                        s.tick_icons(w);
                         if !s.read_only
                             && s.notice
                                 .as_ref()
@@ -275,6 +286,7 @@ impl Desk {
             search,
             editor: None,
             viewer: None,
+            panel: None,
             notice,
             tx,
             rx,
@@ -348,6 +360,18 @@ impl Desk {
     }
     fn handle(&mut self, ev: Event, w: &mut Window, cx: &mut Cx) {
         match ev {
+            Event::Popup(epoch, ticket) => {
+                if self.panel.is_none()
+                    && let Some(v) = &self.viewer
+                    && v.epoch == epoch
+                    && v.shortcut.is_none()
+                    && !v.grid()
+                    && !v.dragging
+                    && v.anchor.is_none()
+                {
+                    self.open_panel(v.profile.clone(), Some(ticket), w, cx);
+                }
+            }
             Event::Server(a) => self.connected(*a, w, cx),
             Event::ServerDown => {
                 if self.read_only {
@@ -360,6 +384,7 @@ impl Desk {
                 self.matches = None;
                 self.warn(l::service_down());
             }
+            Event::Favicons(batch) => self.receive_icons(batch),
             Event::Board(update) => self.board.update(update, w),
             Event::GridTabs(epoch, tabs) => {
                 if let Some(v) = self
@@ -428,6 +453,16 @@ impl Desk {
                     changed = true;
                 }
                 let mut found = snapshot.running;
+                // Keep temporary native sessions in window mode until they close.
+                for p in &mut found {
+                    if self
+                        .active
+                        .iter()
+                        .any(|a| a.id == p.id && a.engine == p.engine && a.mode == Mode::Window)
+                    {
+                        p.mode = Mode::Window;
+                    }
+                }
                 self.board
                     .external
                     .retain(|k| found.iter().any(|p| p.external && p.key() == *k));
@@ -469,12 +504,19 @@ impl Desk {
                     self.notify_with(Cue::Close, l::session_closed());
                 }
             }
-            Event::Launch(p, out) => {
+            Event::Addon(g, e) => self.panel_update(g, e, w),
+            Event::Launch(p, out, panel) => {
                 self.pending.remove(&p.key());
                 match out {
                     Ok(()) => {
                         self.play(Cue::Ready);
-                        if !self.active(&p) {
+                        if let Some(current) = self
+                            .active
+                            .iter_mut()
+                            .find(|a| a.id == p.id && a.engine == p.engine)
+                        {
+                            current.mode = p.mode;
+                        } else {
                             self.matches = None;
                             self.active.push(p.clone())
                         }
@@ -484,7 +526,10 @@ impl Desk {
                             && self.editor.is_none()
                             && self.viewer.is_none()
                         {
-                            self.watch(p, w, cx);
+                            self.watch(p.clone(), w, cx);
+                        }
+                        if panel && self.editor.is_none() && self.panel.is_none() {
+                            self.show_panel(p, w, cx);
                         }
                     }
                     Err(msg) => self.warn(msg),
@@ -534,6 +579,11 @@ impl Desk {
             Event::Notice(epoch, msg) => {
                 if self.viewer.as_ref().is_some_and(|v| v.epoch == epoch) {
                     self.warn(msg)
+                }
+            }
+            Event::Copied(epoch, text) => {
+                if self.viewer.as_ref().is_some_and(|v| v.epoch == epoch) && !text.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }
             Event::Cursor(epoch, cursor) => {
@@ -593,6 +643,19 @@ impl Desk {
                         });
                     }
                 }
+                let adding = !v.profile.external
+                    && v.profile.engine == Engine::Camoufox
+                    && tabs
+                        .get(index)
+                        .is_some_and(|t| t.url == "about:blank" && t.title == l::shortcut_add());
+                if adding && v.shortcut.is_none() {
+                    let name = field("", l::shortcut_name(), w, cx);
+                    let url = field("", "https://…", w, cx);
+                    name.update(cx, |i, cx| i.focus(w, cx));
+                    v.shortcut = Some((name, url));
+                } else if !adding && v.shortcut.take().is_some() {
+                    v.focus.focus(w);
+                }
                 v.tabs = tabs;
                 v.index = index;
             }
@@ -600,13 +663,15 @@ impl Desk {
         cx.notify()
     }
     fn home(&mut self, w: &mut Window) {
+        self.close_panel(w);
         self.tags.menu = None;
         self.servers.visible = false;
         self.catalog.visible = false;
         self.board.visible = false;
         self.board.clear(w);
         self.base_focus.focus(w);
-        if let Some(v) = self.viewer.take() {
+        if let Some(mut v) = self.viewer.take() {
+            v.icons.clear(w);
             if let Some(owner) = v.tabs.get(v.index).and_then(|t| t.tab.as_ref()) {
                 self.last_tabs.insert(v.profile.key(), owner.clone());
             }
@@ -760,6 +825,9 @@ impl Desk {
         }
     }
     fn start(&mut self, p: Profile) {
+        self.launch_profile(p, false);
+    }
+    fn launch_profile(&mut self, p: Profile, extensions: bool) {
         if !ipc::available() {
             return self.warn(l::service_down());
         }
@@ -771,8 +839,17 @@ impl Desk {
         }
         let tx = self.tx.clone();
         ipc::worker(move || {
-            let out = ipc::apply(Request::Start(p.clone())).map_err(|e| e.to_string());
-            let _ = tx.send(Event::Launch(p, out));
+            let mut p = p;
+            let panel = extensions && p.embedded_extensions();
+            let request = if extensions && !panel {
+                let request = Request::Extensions(p.clone());
+                p.mode = Mode::Window;
+                request
+            } else {
+                Request::Start(p.clone())
+            };
+            let out = ipc::apply(request).map_err(|e| e.to_string());
+            let _ = tx.send(Event::Launch(p, out, panel));
         });
     }
     fn test_proxy(&mut self, cx: &mut Cx) {
@@ -886,6 +963,8 @@ impl Desk {
         let remembered = self.last_tabs.get(&p.key()).cloned();
         let grid = Arc::new(AtomicBool::new(p.tab_grid));
         self.viewer = Some(Viewer {
+            icons: favicons::Icons::default(),
+            shortcut: None,
             grid: grid.clone(),
             from_monitor: false,
             navigating: false,
@@ -902,6 +981,7 @@ impl Desk {
             pointer: pointer.clone(),
             cursor: CursorStyle::Arrow,
             dragging: false,
+            anchor: None,
             expanded: false,
             closed: vec![],
             index: 0,
@@ -909,7 +989,9 @@ impl Desk {
             epoch,
         });
         let tx = self.tx.clone();
+        let detect = p.embedded_extensions() && !self.servers.current.remote;
         ipc::worker(move || {
+            let mut next_probe = Instant::now();
             let mut tab = if p.engine == Engine::Camoufox {
                 remembered
             } else {
@@ -945,7 +1027,22 @@ impl Desk {
                         if matches!(a, "mouse_up" | "mouse_down" | "mouse_click") || nav {
                             pointer.lock().unwrap().take();
                         }
-                        let result = if a == "reopen" {
+                        let result = if a == "clipboard" {
+                            if params["tab"].as_str() != tab.as_deref() {
+                                continue;
+                            }
+                            let copy = matches!(params["op"].as_str(), Some("copy" | "cut"));
+                            ipc::call::<Option<String>>(Request::Clipboard(
+                                p.clone(),
+                                tab.clone(),
+                                params,
+                            ))
+                            .map(|value| {
+                                if copy && let Some(text) = value {
+                                    let _ = tx.send(Event::Copied(epoch, text));
+                                }
+                            })
+                        } else if a == "reopen" {
                             ipc::browser_command(&p, "new_tab", json!({}), &mut tab)
                                 .and_then(|_| ipc::browser_command(&p, "open", params, &mut tab))
                         } else {
@@ -1010,6 +1107,20 @@ impl Desk {
                             deadline = Instant::now()
                                 + Duration::from_millis(if failed { 950 } else { 395 });
                             continue;
+                        }
+                        if detect && Instant::now() >= next_probe {
+                            let result = ipc::call::<Value>(Request::Addon(
+                                p.clone(),
+                                json!({"op":"probe"}),
+                            ));
+                            next_probe = Instant::now()
+                                + Duration::from_millis(if result.is_err() { 5000 } else { 470 });
+                            if let Ok(data) = result
+                                && let Some(id) = data["ticket"].as_str()
+                                && let Ok(ticket) = uuid::Uuid::parse_str(id)
+                            {
+                                let _ = tx.send(Event::Popup(epoch, ticket));
+                            }
                         }
                         match ipc::frame(&p, &tab) {
                             Ok(f) => {
