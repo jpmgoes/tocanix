@@ -32,7 +32,7 @@ Algumas capturas do navegador e do monitor mostram o nome anterior, Camoufox App
 
 ![Instalador do Tocanix no Finder](docs/Instalador.png)
 
-O pacote inclui o cliente, o servidor local, Node.js, npm e as bibliotecas da ponte. Navegadores e ferramentas opcionais como `uv` são instalados separadamente. A versão **0.11.0** usa assinatura local *ad hoc*. O macOS pode bloquear a primeira abertura porque o app ainda não tem notarização da Apple.
+O pacote inclui o cliente, o servidor local, Node.js, npm e as bibliotecas da ponte. Navegadores e ferramentas opcionais como `uv` são instalados separadamente. A versão **0.12.0** usa assinatura local *ad hoc*. O macOS pode bloquear a primeira abertura porque o app ainda não tem notarização da Apple.
 
 ### Requisitos para desenvolvimento
 
@@ -105,6 +105,8 @@ O script cria uma compilação otimizada em uma pasta temporária dentro de `tar
 
 No navegador integrado, clique em **+** ou pressione **⌘T**. Digite o endereço e pressione **Enter**. Use **⌃Tab** para alternar entre abas, **⌘W** para fechar e **⌘⇧T** para reabrir o último endereço web fechado. Veja os [atalhos e limites de cada integração](docs/guia.md#navegação-integrada).
 
+As abas mostram o ícone de cada site quando disponível. Use **⌘C** e **⌘V** para copiar e colar texto. No Camoufox, clique em **Adicionar atalho** na nova aba para salvar um link no perfil. Nos perfis locais de Camoufox, Firefox e Chrome, o botão de quebra-cabeça abre o [painel de extensões](docs/guia.md#extensões).
+
 ![Navegador integrado com duas abas de uma página local de demonstração](docs/Navegador.png)
 
 Na barra lateral, abra o seletor com a bandeira e escolha **🇧🇷 Português (BR)** ou **🇺🇸 English (US)**. A interface muda imediatamente e mantém a preferência após reiniciar. Os nomes dos perfis, os dados digitados e o idioma do navegador permanecem independentes dessa escolha.
@@ -133,7 +135,7 @@ A biblioteca, o acesso rápido, o catálogo de provedores e as grades usam `unif
 
 O Monitor verifica a área visível de cada grade, inclusive dentro dos cartões. Quando uma prévia sai da tela, o cliente libera a imagem e deixa de agendar capturas para ela. As abas seguem abertas. As consultas periódicas continuam detectando sessões externas e só voltam a enviar a lista de perfis salvos quando o arquivo muda. A biblioteca completa permanece disponível em memória para buscas.
 
-Ao atualizar para 0.11.0, atualize também o servidor da VPS. A versão do protocolo precisa coincidir nas duas máquinas.
+Ao atualizar para 0.12.0, atualize também o servidor da VPS. A versão do protocolo precisa coincidir nas duas máquinas.
 
 ## CLI para agentes
 

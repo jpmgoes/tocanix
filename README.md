@@ -32,7 +32,7 @@ Some screenshots show the Portuguese interface or the previous name, Camoufox Ap
 
 ![Drag Tocanix to Applications in Finder](docs/Instalador.png)
 
-The package includes the client, local server, Node.js, npm and browser bridge libraries. Install browsers and optional tools such as `uv` separately. Version **0.11.0** has an ad hoc signature. macOS may block the first launch because Apple has not notarized the app.
+The package includes the client, local server, Node.js, npm and browser bridge libraries. Install browsers and optional tools such as `uv` separately. Version **0.12.0** has an ad hoc signature. macOS may block the first launch because Apple has not notarized the app.
 
 ### Development requirements
 
@@ -105,6 +105,8 @@ The script stages an optimized build under `target`, renders the background at t
 
 In the embedded browser, click **+** or press **⌘T**. Enter a URL and press **Enter**. Use **⌃Tab** to switch tabs, **⌘W** to close one and **⌘⇧T** to reopen the last closed address. See [embedded browser controls and limitations](docs/README.md#embedded-browsing).
 
+Tabs show each site's favicon when available. Use **⌘C** and **⌘V** for plain text. In Camoufox, click **Add shortcut** on the new tab page to save a link for that profile. In local Camoufox, Firefox and Chrome profiles, the puzzle button opens the [extension panel](docs/README.md#extensions).
+
 ![Two tabs showing a local demo page in the embedded browser](docs/Navegador.png)
 
 The flag menu in the sidebar switches between **🇺🇸 English (US)** and **🇧🇷 Português (BR)**. Tocanix remembers your selection across launches. This setting leaves profile names, entered text and browser locale unchanged.
@@ -133,7 +135,7 @@ The library, quick access list, provider catalog and grids use GPUI’s `uniform
 
 The monitor checks which thumbnails are visible, including those inside nested grids. When a thumbnail scrolls out of view, the client releases its image and stops scheduling captures. The tab stays open. Periodic checks still detect external sessions, but the server resends saved profiles only when the file changes. The client keeps the full library in memory for searches.
 
-When upgrading to 0.11.0, update the VPS server too. The protocol versions on both machines must match.
+When upgrading to 0.12.0, update the VPS server too. The protocol versions on both machines must match.
 
 ## Agent CLI
 

@@ -158,6 +158,16 @@ O ponteiro muda de forma sobre links e campos de texto. Os adaptadores Playwrigh
 
 Chrome e CloakBrowser tentam transmitir imagens via CDP e podem recorrer a capturas. Os demais adaptadores usam capturas sucessivas. Pode haver latência. Se a sessão já estava aberta ao atualizar o app, pare e reabra o perfil para carregar o novo adaptador.
 
+A barra de abas exibe o ícone de cada site. Um globo aparece durante o carregamento ou quando o navegador não fornece o ícone. Em um perfil Camoufox embutido gerenciado pelo Tocanix, clique em **Adicionar atalho** na nova aba, digite um nome e um endereço e salve. Cada perfil guarda seus próprios atalhos.
+
+Clique na página para usar **⌘A**, **⌘C**, **⌘X** e **⌘V**. É possível colar até 1 MiB de texto simples por vez. Os comandos de copiar e recortar ignoram campos de senha.
+
+### Extensões
+
+A opção **Gerenciar extensões no modo embutido** vem ativada nos perfis locais de Camoufox, Firefox e Chrome. Você pode alterá-la no editor do perfil. Clique no botão de quebra-cabeça para abrir uma extensão instalada ou escolha **Gerenciar** para ativar e desativar extensões. Se a instalação exigir uma confirmação nativa do navegador, use o modo **Janela** para instalar pela loja e volte ao modo **Embutido**.
+
+O Bitwarden é opcional. Instale a extensão separadamente em cada perfil em que quiser usá-la. Ative as sugestões nos campos de formulário nas configurações de preenchimento automático do Bitwarden. Quando o Tocanix mostrar um pedido de chave de acesso do Bitwarden, confira o site e a conta antes de confirmar. Pressione **Esc** para voltar à aba.
+
 ## Monitor e grade de abas
 
 Na faixa de abas, ao lado de **+**, clique no ícone de quatro quadrados. Cada miniatura acompanha uma aba e mostra o conteúdo da página com o domínio e o título acima da imagem. Use o botão de expansão para ocultar a barra lateral ou o **×** para fechar a aba. Clique na imagem para entrar na página. Pressione **Esc** para voltar à grade. Para mudar o padrão de volta, clique no ícone com dois retângulos. O servidor salva essa escolha no perfil mesmo durante a execução. Sessões externas sem perfil cadastrado mantêm a escolha apenas durante a sessão do app.

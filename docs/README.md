@@ -158,6 +158,16 @@ The pointer changes shape over links and text fields. Playwright adapters forwar
 
 Chrome and CloakBrowser try streaming frames over CDP and can fall back to screenshots. Other adapters take successive screenshots. Previews may lag. After updating Tocanix, restart active profiles to load the new adapter.
 
+The tab strip shows site icons as they become available. A globe appears while an icon loads or if the browser cannot provide one. In a managed, embedded Camoufox profile, choose **Add shortcut** on a new tab, enter a name and a web address, then save. Each profile keeps its own shortcuts.
+
+Click inside the page to use **⌘A**, **⌘C**, **⌘X** and **⌘V**. Paste accepts up to 1 MiB of plain text. Copy and cut skip password fields.
+
+### Extensions
+
+For local Camoufox, Firefox and Chrome profiles, **Manage extensions in the embedded browser** is on by default. You can change it in the profile editor. Click the puzzle button to open an installed extension or choose **Manage** to enable or disable extensions. If installation requires a browser prompt, use **Window** mode to install from the store, then return to **Embedded**.
+
+Bitwarden is optional. Install it separately in each profile where you need it. Enable form suggestions in Bitwarden's autofill settings. When Tocanix displays a Bitwarden passkey prompt, check the site and account before confirming. Press **Esc** to return to the tab.
+
 ## Monitor and tab grid
 
 Click the four-square icon next to **+**. Each thumbnail shows one tab with its domain and title above the page. Expand to hide the sidebar or click **×** to close a tab. Click a thumbnail to interact and press **Esc** to return. The two-rectangle icon restores the tab strip. The server saves the choice even while the profile runs. Unsaved external sessions keep the choice only until Tocanix quits.
